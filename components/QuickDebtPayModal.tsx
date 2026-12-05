@@ -170,7 +170,7 @@ const QuickDebtPayModal: React.FC<QuickDebtPayModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs animate-fade-in">
+    <div className="fixed inset-0 z-[250] flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs animate-fade-in">
       <div className="bg-white rounded-2xl border-2 border-slate-800 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="bg-slate-900 px-5 py-4 text-white flex justify-between items-center shrink-0 border-b border-slate-800">

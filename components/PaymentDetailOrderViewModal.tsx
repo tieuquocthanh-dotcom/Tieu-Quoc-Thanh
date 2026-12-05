@@ -645,9 +645,17 @@ const ReceiptCard: React.FC<{
                     )}
                 </div>
 
-                <div className="p-2 bg-slate-50 group-hover:bg-indigo-600 group-hover:text-white rounded-lg text-slate-400 transition-colors">
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onClick();
+                    }}
+                    title="Xem chi tiết phiếu nhập"
+                    className="p-2 bg-slate-100 group-hover:bg-indigo-600 group-hover:text-white rounded-lg text-slate-600 transition-colors cursor-pointer"
+                >
                     <ChevronRight size={18} />
-                </div>
+                </button>
             </div>
         </div>
     );
@@ -728,9 +736,17 @@ const SaleCard: React.FC<{
                     )}
                 </div>
 
-                <div className="p-2 bg-slate-50 group-hover:bg-emerald-600 group-hover:text-white rounded-lg text-slate-400 transition-colors">
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onClick();
+                    }}
+                    title="Xem chi tiết đơn hàng"
+                    className="p-2 bg-slate-100 group-hover:bg-emerald-600 group-hover:text-white rounded-lg text-slate-600 transition-colors cursor-pointer"
+                >
                     <ChevronRight size={18} />
-                </div>
+                </button>
             </div>
         </div>
     );
