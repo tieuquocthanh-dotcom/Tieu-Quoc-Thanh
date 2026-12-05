@@ -26,8 +26,7 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
     const [loading, setLoading] = useState(false);
     const [exactReceipts, setExactReceipts] = useState<GoodsReceipt[]>([]);
     const [exactSales, setExactSales] = useState<Sale[]>([]);
-    const [candidateReceipts, setCandidateReceipts] = useState<GoodsReceipt[]>([]);
-    const [candidateSales, setCandidateSales] = useState<Sale[]>([]);
+    const [paidInBatchMap, setPaidInBatchMap] = useState<Record<string, number>>({});
     
     // For manual search in modal
     const [searchTerm, setSearchTerm] = useState('');
@@ -52,16 +51,23 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
         if (!isOpen || !log) {
             setExactReceipts([]);
             setExactSales([]);
-            setCandidateReceipts([]);
-            setCandidateSales([]);
+            setPaidInBatchMap({});
             setSearchTerm('');
             return;
         }
 
+        const getEntryTimeMillis = (val: any): number | null => {
+            if (!val) return null;
+            if (typeof val.toMillis === 'function') return val.toMillis();
+            if (typeof val.seconds === 'number') return val.seconds * 1000;
+            if (val instanceof Date) return val.getTime();
+            return null;
+        };
+
         const fetchAndMatch = async () => {
             setLoading(true);
             try {
-                // 1. Fetch all goodsReceipts and sales from Firestore for robust matching
+                // 1. Fetch goodsReceipts and sales for exact batch lookup & manual search
                 let fetchedReceipts: GoodsReceipt[] = allReceipts && allReceipts.length > 0 ? [...allReceipts] : [];
                 if (fetchedReceipts.length === 0) {
                     const snap = await getDocs(collection(db, 'goodsReceipts'));
@@ -73,35 +79,62 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
                 const fetchedSales: Sale[] = salesSnap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
                 setAllAvailableSales(fetchedSales);
 
-                const exactR: GoodsReceipt[] = [];
-                const exactS: Sale[] = [];
+                const logTime = getEntryTimeMillis(log.createdAt);
+                const logAmount = Number(log.amount) || 0;
+                const preferReceipt = log.relatedType === 'receipt' || (!log.relatedType && log.type === 'withdraw');
+                const preferSale = log.relatedType === 'sale';
+
+                // Helper: compute amount paid for this receipt/sale in this exact payment batch (within 2 minutes of logTime)
+                const getBatchPaidAmount = (item: GoodsReceipt | Sale): number | null => {
+                    const history = (item as any).paymentHistory;
+                    if (!Array.isArray(history) || history.length === 0 || !logTime) return null;
+                    const batchEntries = history.filter((p: any) => {
+                        const pTime = getEntryTimeMillis(p.date || p.createdAt);
+                        if (!pTime) return false;
+                        return Math.abs(logTime - pTime) <= 1000 * 60 * 2;
+                    });
+                    if (batchEntries.length === 0) return null;
+                    return batchEntries.reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0);
+                };
+
+                let exactR: GoodsReceipt[] = [];
+                let exactS: Sale[] = [];
                 const matchedReceiptIds = new Set<string>();
                 const matchedSaleIds = new Set<string>();
 
-                // --- PASS 1: Check log.relatedId / log.relatedIds ---
+                // --- PASS 1: Check log.relatedIds / log.relatedId ---
+                // Note: for bulk payments, relatedIds contains the full list while relatedId is the first item.
                 const rawIds: string[] = [];
-                if (log.relatedId) rawIds.push(log.relatedId);
-                if (Array.isArray(log.relatedIds)) rawIds.push(...log.relatedIds);
+                if (Array.isArray(log.relatedIds) && log.relatedIds.length > 0) {
+                    rawIds.push(...log.relatedIds);
+                } else if (log.relatedId) {
+                    rawIds.push(log.relatedId);
+                }
 
                 for (const id of rawIds) {
-                    const foundR = fetchedReceipts.find(r => r.id === id);
+                    if (!id) continue;
+                    const foundR = !preferSale ? fetchedReceipts.find(r => r.id === id) : undefined;
                     if (foundR && !matchedReceiptIds.has(foundR.id)) {
                         exactR.push(foundR);
                         matchedReceiptIds.add(foundR.id);
                     } else {
-                        const foundS = fetchedSales.find(s => s.id === id);
+                        const foundS = !preferReceipt || preferSale ? fetchedSales.find(s => s.id === id) : undefined;
                         if (foundS && !matchedSaleIds.has(foundS.id)) {
                             exactS.push(foundS);
                             matchedSaleIds.add(foundS.id);
                         } else {
-                            // Try fetching direct doc
+                            // Direct document lookup fallback if not yet in lists
                             try {
-                                const rSnap = await getDoc(doc(db, 'goodsReceipts', id));
-                                if (rSnap.exists() && !matchedReceiptIds.has(rSnap.id)) {
-                                    const data = { id: rSnap.id, ...rSnap.data() } as GoodsReceipt;
-                                    exactR.push(data);
-                                    matchedReceiptIds.add(data.id);
-                                } else {
+                                if (!preferSale) {
+                                    const rSnap = await getDoc(doc(db, 'goodsReceipts', id));
+                                    if (rSnap.exists() && !matchedReceiptIds.has(rSnap.id)) {
+                                        const data = { id: rSnap.id, ...rSnap.data() } as GoodsReceipt;
+                                        exactR.push(data);
+                                        matchedReceiptIds.add(data.id);
+                                        continue;
+                                    }
+                                }
+                                if (!preferReceipt || preferSale) {
                                     const sSnap = await getDoc(doc(db, 'sales', id));
                                     if (sSnap.exists() && !matchedSaleIds.has(sSnap.id)) {
                                         const data = { id: sSnap.id, ...sSnap.data() } as Sale;
@@ -116,120 +149,117 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
                     }
                 }
 
-                // --- PASS 2: Match from Note (Short IDs, keywords) ---
-                const note = (log.note || '').trim();
-                const noteLower = note.toLowerCase();
+                // If a historical bulk log saved all selected relatedIds before partial-pay filtering,
+                // keep only the receipts/sales that actually received payment in this batch timestamp.
+                if (exactR.length > 1 && logTime) {
+                    const withBatchHistory = exactR.filter(r => {
+                        const paid = getBatchPaidAmount(r);
+                        return paid !== null && paid > 0;
+                    });
+                    if (withBatchHistory.length > 0) {
+                        exactR = withBatchHistory;
+                    }
+                }
+                if (exactS.length > 1 && logTime) {
+                    const withBatchHistory = exactS.filter(s => {
+                        const paid = getBatchPaidAmount(s);
+                        return paid !== null && paid > 0;
+                    });
+                    if (withBatchHistory.length > 0) {
+                        exactS = withBatchHistory;
+                    }
+                }
 
-                if (note) {
-                    // Look for 6-30 character alphanumeric tokens
-                    const tokens = note.match(/[A-Za-z0-9_-]{6,30}/g) || [];
-                    for (const token of tokens) {
-                        const tLower = token.toLowerCase();
+                // --- PASS 2: Only if PASS 1 found nothing, match explicit ID tokens from Note ---
+                if (exactR.length === 0 && exactS.length === 0) {
+                    const note = (log.note || '').trim();
+                    if (note) {
+                        const tokens = note.match(/[A-Za-z0-9_-]{6,30}/g) || [];
+                        for (const token of tokens) {
+                            const tLower = token.toLowerCase();
+                            if (!preferSale) {
+                                fetchedReceipts.forEach(r => {
+                                    if (r.id.toLowerCase().startsWith(tLower) && !matchedReceiptIds.has(r.id)) {
+                                        exactR.push(r);
+                                        matchedReceiptIds.add(r.id);
+                                    }
+                                });
+                            }
+                            if (!preferReceipt || preferSale) {
+                                fetchedSales.forEach(s => {
+                                    if (s.id.toLowerCase().startsWith(tLower) && !matchedSaleIds.has(s.id)) {
+                                        exactS.push(s);
+                                        matchedSaleIds.add(s.id);
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }
+
+                // --- PASS 3: Only if PASS 1 & PASS 2 found nothing, match strictly via paymentHistory timestamp (within 2 mins) ---
+                if (exactR.length === 0 && exactS.length === 0 && logTime && logAmount > 0) {
+                    if (!preferSale) {
+                        const sameTimeReceipts: GoodsReceipt[] = [];
+                        let sumBatch = 0;
                         fetchedReceipts.forEach(r => {
-                            if (r.id.toLowerCase().startsWith(tLower) || r.id.toLowerCase().includes(tLower)) {
-                                if (!matchedReceiptIds.has(r.id)) {
+                            const paid = getBatchPaidAmount(r);
+                            if (paid !== null && paid > 0) {
+                                if (paid === logAmount && exactR.length === 0) {
                                     exactR.push(r);
                                     matchedReceiptIds.add(r.id);
                                 }
+                                sameTimeReceipts.push(r);
+                                sumBatch += paid;
                             }
                         });
+                        if (exactR.length === 0 && sameTimeReceipts.length > 0 && sumBatch === logAmount) {
+                            exactR = sameTimeReceipts;
+                        }
+                    }
+
+                    if (exactR.length === 0 && (!preferReceipt || preferSale)) {
+                        const sameTimeSales: Sale[] = [];
+                        let sumBatch = 0;
                         fetchedSales.forEach(s => {
-                            if (s.id.toLowerCase().startsWith(tLower) || s.id.toLowerCase().includes(tLower)) {
-                                if (!matchedSaleIds.has(s.id)) {
+                            const paid = getBatchPaidAmount(s);
+                            if (paid !== null && paid > 0) {
+                                if (paid === logAmount && exactS.length === 0) {
                                     exactS.push(s);
                                     matchedSaleIds.add(s.id);
                                 }
+                                sameTimeSales.push(s);
+                                sumBatch += paid;
                             }
                         });
+                        if (exactS.length === 0 && sameTimeSales.length > 0 && sumBatch === logAmount) {
+                            exactS = sameTimeSales;
+                        }
                     }
                 }
 
-                // --- PASS 3: Match via paymentHistory arrays in Receipts ---
-                const logTime = log.createdAt?.toMillis ? log.createdAt.toMillis() : (log.createdAt?.seconds ? log.createdAt.seconds * 1000 : null);
-                const logAmount = Number(log.amount) || 0;
-
-                fetchedReceipts.forEach(r => {
-                    if (matchedReceiptIds.has(r.id)) return;
-                    if (r.paymentHistory && Array.isArray(r.paymentHistory)) {
-                        const hasMatchingPayment = r.paymentHistory.some((p: any) => {
-                            const pAmount = Number(p.amount) || 0;
-                            if (pAmount !== logAmount) return false;
-                            
-                            const pTime = p.date?.toMillis ? p.date.toMillis() : (p.createdAt?.toMillis ? p.createdAt.toMillis() : null);
-                            if (logTime && pTime) {
-                                // within 48 hours
-                                return Math.abs(logTime - pTime) <= 1000 * 60 * 60 * 48;
-                            }
-                            return true;
-                        });
-                        if (hasMatchingPayment) {
-                            exactR.push(r);
-                            matchedReceiptIds.add(r.id);
-                        }
+                // Build paidInBatchMap for clear display on each card
+                const batchMap: Record<string, number> = {};
+                exactR.forEach(r => {
+                    const paid = getBatchPaidAmount(r);
+                    if (paid !== null && paid > 0) {
+                        batchMap[r.id] = paid;
+                    } else if (exactR.length === 1 && exactS.length === 0 && logAmount > 0) {
+                        batchMap[r.id] = logAmount;
                     }
                 });
-
-                // Also check sales paymentHistory
-                fetchedSales.forEach(s => {
-                    if (matchedSaleIds.has(s.id)) return;
-                    if (s.paymentHistory && Array.isArray(s.paymentHistory)) {
-                        const hasMatchingPayment = s.paymentHistory.some((p: any) => {
-                            const pAmount = Number(p.amount) || 0;
-                            if (pAmount !== logAmount) return false;
-                            const pTime = p.date?.toMillis ? p.date.toMillis() : null;
-                            if (logTime && pTime) {
-                                return Math.abs(logTime - pTime) <= 1000 * 60 * 60 * 48;
-                            }
-                            return true;
-                        });
-                        if (hasMatchingPayment) {
-                            exactS.push(s);
-                            matchedSaleIds.add(s.id);
-                        }
-                    }
-                });
-
-                // --- PASS 4: Candidates from same supplier or matching total ---
-                const candR: GoodsReceipt[] = [];
-                const candS: Sale[] = [];
-
-                // Extract potential supplier name in note (e.g. "nhà cung cấp [X]", "từ [X]", "cho [X]")
-                let partnerNameFromNote = '';
-                const supMatch = note.match(/(?:nhà cung cấp|ncc|từ|cho nhà cung cấp|cho ncc)\s+([^_\n,]+)/i);
-                if (supMatch && supMatch[1]) {
-                    partnerNameFromNote = supMatch[1].trim().toLowerCase();
-                }
-
-                fetchedReceipts.forEach(r => {
-                    if (matchedReceiptIds.has(r.id)) return;
-                    const supName = (r.supplierName || '').toLowerCase();
-                    const isSameSupplier = partnerNameFromNote && supName.includes(partnerNameFromNote);
-                    const isExactTotal = (r.total || 0) === logAmount;
-                    const rTime = r.createdAt?.toMillis ? r.createdAt.toMillis() : null;
-                    const isCloseDate = logTime && rTime ? Math.abs(logTime - rTime) <= 1000 * 60 * 60 * 72 : false;
-
-                    if (isSameSupplier || (isExactTotal && isCloseDate)) {
-                        candR.push(r);
-                    }
-                });
-
-                fetchedSales.forEach(s => {
-                    if (matchedSaleIds.has(s.id)) return;
-                    const custName = (s.customerName || '').toLowerCase();
-                    const isSameCustomer = partnerNameFromNote && custName.includes(partnerNameFromNote);
-                    const isExactTotal = (s.total || 0) === logAmount;
-                    const sTime = s.createdAt?.toMillis ? s.createdAt.toMillis() : null;
-                    const isCloseDate = logTime && sTime ? Math.abs(logTime - sTime) <= 1000 * 60 * 60 * 72 : false;
-
-                    if (isSameCustomer || (isExactTotal && isCloseDate)) {
-                        candS.push(s);
+                exactS.forEach(s => {
+                    const paid = getBatchPaidAmount(s);
+                    if (paid !== null && paid > 0) {
+                        batchMap[s.id] = paid;
+                    } else if (exactS.length === 1 && exactR.length === 0 && logAmount > 0) {
+                        batchMap[s.id] = logAmount;
                     }
                 });
 
                 setExactReceipts(exactR);
                 setExactSales(exactS);
-                setCandidateReceipts(candR.slice(0, 10));
-                setCandidateSales(candS.slice(0, 10));
+                setPaidInBatchMap(batchMap);
             } catch (err) {
                 console.error("Lỗi khi tìm đơn hàng tương ứng:", err);
             } finally {
@@ -266,7 +296,6 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
     if (!isOpen || !log) return null;
 
     const totalExactMatches = exactReceipts.length + exactSales.length;
-    const totalCandidates = candidateReceipts.length + candidateSales.length;
 
     return (
         <>
@@ -409,10 +438,10 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
                             </div>
                         ) : totalExactMatches > 0 ? (
                             <div className="space-y-3">
-                                <div className="flex items-center justify-between">
+                                <div className="flex items-center justify-between flex-wrap gap-2">
                                     <h4 className="text-xs font-black uppercase tracking-tight text-emerald-700 flex items-center bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                                         <CheckCircle2 size={15} className="mr-1.5 text-emerald-600" />
-                                        Đơn hàng / Phiếu nhập khớp chính xác ({totalExactMatches})
+                                        Đơn hàng / Phiếu nhập đã trả trong đợt này ({totalExactMatches})
                                     </h4>
                                     <span className="text-[10px] text-slate-400 font-bold italic">
                                         Bấm vào để xem toàn bộ chi tiết
@@ -425,6 +454,7 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
                                             key={receipt.id}
                                             receipt={receipt}
                                             isExact
+                                            paidInBatch={paidInBatchMap[receipt.id]}
                                             onClick={() => {
                                                 setActiveReceiptForDetail(receipt);
                                                 setIsGoodsReceiptDetailOpen(true);
@@ -436,6 +466,7 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
                                             key={sale.id}
                                             sale={sale}
                                             isExact
+                                            paidInBatch={paidInBatchMap[sale.id]}
                                             onClick={() => {
                                                 setActiveSaleForDetail(sale);
                                                 setIsSaleDetailOpen(true);
@@ -446,55 +477,15 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
                             </div>
                         ) : null}
 
-                        {/* Candidates / Suggestions Section */}
-                        {!loading && totalCandidates > 0 && (
-                            <div className="space-y-3 pt-2">
-                                <div className="flex items-center justify-between">
-                                    <h4 className="text-xs font-black uppercase tracking-tight text-slate-700 flex items-center">
-                                        <HelpCircle size={15} className="mr-1.5 text-indigo-600" />
-                                        {totalExactMatches === 0 ? 'Các đơn hàng liên quan gợi ý' : 'Đơn hàng khác cùng nhà cung cấp / đối tác'} ({totalCandidates})
-                                    </h4>
-                                    <span className="text-[10px] text-slate-400 font-bold italic">
-                                        Gợi ý theo nhà cung cấp & ngày giao dịch
-                                    </span>
-                                </div>
-
-                                <div className="space-y-2">
-                                    {candidateReceipts.map(receipt => (
-                                        <ReceiptCard
-                                            key={receipt.id}
-                                            receipt={receipt}
-                                            badgeLabel="Gợi ý phiếu nhập"
-                                            onClick={() => {
-                                                setActiveReceiptForDetail(receipt);
-                                                setIsGoodsReceiptDetailOpen(true);
-                                            }}
-                                        />
-                                    ))}
-                                    {candidateSales.map(sale => (
-                                        <SaleCard
-                                            key={sale.id}
-                                            sale={sale}
-                                            badgeLabel="Gợi ý đơn bán"
-                                            onClick={() => {
-                                                setActiveSaleForDetail(sale);
-                                                setIsSaleDetailOpen(true);
-                                            }}
-                                        />
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
                         {/* Empty Fallback State */}
-                        {!loading && totalExactMatches === 0 && totalCandidates === 0 && searchTerm.trim() === '' && (
+                        {!loading && totalExactMatches === 0 && searchTerm.trim() === '' && (
                             <div className="p-6 text-center bg-amber-50 rounded-xl border-2 border-amber-200 space-y-2">
                                 <AlertCircle className="text-amber-500 mx-auto" size={28} />
                                 <p className="text-xs font-black text-amber-900 uppercase">
-                                    Không tìm thấy phiếu nhập liên kết tự động với giao dịch này
+                                    Không tìm thấy phiếu nhập / đơn hàng liên kết trực tiếp với giao dịch này
                                 </p>
                                 <p className="text-[11px] text-amber-700 max-w-md mx-auto">
-                                    Giao dịch này có thể được tạo từ thao tác rút tiền thủ công, chi phí phát sinh, hoặc thanh toán không lưu mã phiếu. Bạn có thể sử dụng thanh tìm kiếm phía trên để tra cứu trực tiếp phiếu nhập của nhà cung cấp.
+                                    Giao dịch này có thể được tạo từ thao tác rút tiền thủ công, chi phí phát sinh, hoặc thanh toán cũ không lưu mã phiếu. Bạn có thể sử dụng thanh tìm kiếm phía trên để tra cứu thủ công nếu cần.
                                 </p>
                             </div>
                         )}
@@ -557,11 +548,9 @@ export const PaymentDetailOrderViewModal: React.FC<PaymentDetailOrderViewModalPr
                     setViewerTarget({ ...viewerTarget, images: newImgs });
                     if (viewerTarget.type === 'receipt') {
                         setExactReceipts(prev => prev.map(r => r.id === viewerTarget.id ? { ...r, receiptImages: newImgs, deliveryImages: newImgs } : r));
-                        setCandidateReceipts(prev => prev.map(r => r.id === viewerTarget.id ? { ...r, receiptImages: newImgs, deliveryImages: newImgs } : r));
                         setAllAvailableReceipts(prev => prev.map(r => r.id === viewerTarget.id ? { ...r, receiptImages: newImgs, deliveryImages: newImgs } : r));
                     } else {
                         setExactSales(prev => prev.map(s => s.id === viewerTarget.id ? { ...s, deliveryImages: newImgs } : s));
-                        setCandidateSales(prev => prev.map(s => s.id === viewerTarget.id ? { ...s, deliveryImages: newImgs } : s));
                         setAllAvailableSales(prev => prev.map(s => s.id === viewerTarget.id ? { ...s, deliveryImages: newImgs } : s));
                     }
                 }}
@@ -575,8 +564,9 @@ const ReceiptCard: React.FC<{
     receipt: GoodsReceipt;
     isExact?: boolean;
     badgeLabel?: string;
+    paidInBatch?: number;
     onClick: () => void;
-}> = ({ receipt, isExact, badgeLabel, onClick }) => {
+}> = ({ receipt, isExact, badgeLabel, paidInBatch, onClick }) => {
     const amountPaid = receipt.amountPaid !== undefined ? receipt.amountPaid : (receipt.paymentStatus === 'paid' ? (receipt.total || 0) : 0);
     const total = receipt.total || 0;
     const remaining = Math.max(0, total - amountPaid);
@@ -634,12 +624,17 @@ const ReceiptCard: React.FC<{
                 <div className="text-left sm:text-right">
                     <div className="text-[10px] font-black uppercase text-slate-400">Tổng phiếu nhập</div>
                     <div className="text-sm font-black text-slate-900">{formatNumber(total)} ₫</div>
+                    {paidInBatch !== undefined && paidInBatch > 0 && (
+                        <div className="text-[10px] font-black text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200 inline-block mt-0.5">
+                            Trả đợt này: {formatNumber(paidInBatch)} ₫
+                        </div>
+                    )}
                     {remaining > 0 ? (
-                        <div className="text-[10px] font-bold text-red-500">
+                        <div className="text-[10px] font-bold text-red-500 mt-0.5">
                             Còn nợ: {formatNumber(remaining)} ₫
                         </div>
                     ) : (
-                        <div className="text-[10px] font-bold text-emerald-600">
+                        <div className="text-[10px] font-bold text-emerald-600 mt-0.5">
                             Đã thanh toán đủ
                         </div>
                     )}
@@ -666,8 +661,9 @@ const SaleCard: React.FC<{
     sale: Sale;
     isExact?: boolean;
     badgeLabel?: string;
+    paidInBatch?: number;
     onClick: () => void;
-}> = ({ sale, isExact, badgeLabel, onClick }) => {
+}> = ({ sale, isExact, badgeLabel, paidInBatch, onClick }) => {
     const amountPaid = sale.amountPaid !== undefined ? sale.amountPaid : (sale.status === 'paid' ? (sale.total || 0) : 0);
     const total = sale.total || 0;
     const remaining = Math.max(0, total - amountPaid);
@@ -725,12 +721,17 @@ const SaleCard: React.FC<{
                 <div className="text-left sm:text-right">
                     <div className="text-[10px] font-black uppercase text-slate-400">Tổng đơn bán</div>
                     <div className="text-sm font-black text-slate-900">{formatNumber(total)} ₫</div>
+                    {paidInBatch !== undefined && paidInBatch > 0 && (
+                        <div className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-block mt-0.5">
+                            Trả đợt này: {formatNumber(paidInBatch)} ₫
+                        </div>
+                    )}
                     {remaining > 0 ? (
-                        <div className="text-[10px] font-bold text-red-500">
+                        <div className="text-[10px] font-bold text-red-500 mt-0.5">
                             Còn nợ: {formatNumber(remaining)} ₫
                         </div>
                     ) : (
-                        <div className="text-[10px] font-bold text-emerald-600">
+                        <div className="text-[10px] font-bold text-emerald-600 mt-0.5">
                             Đã thanh toán đủ
                         </div>
                     )}

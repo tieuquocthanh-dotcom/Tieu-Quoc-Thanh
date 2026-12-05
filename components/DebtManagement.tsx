@@ -1184,6 +1184,7 @@ const DebtManagement: React.FC = () => {
 
                 // Sort items by date (oldest first) to apply payment
                 const sortedItems = [...selectedItemsData.items].sort((a, b) => (a.createdAt?.toMillis() || 0) - (b.createdAt?.toMillis() || 0));
+                const paidItemIds: string[] = [];
 
                 for (const item of sortedItems) {
                     if (remainingToPay <= 0) break;
@@ -1194,6 +1195,7 @@ const DebtManagement: React.FC = () => {
                     
                     if (paymentForThisItem <= 0) continue;
 
+                    paidItemIds.push(item.id);
                     const ref = doc(db, isReceivable ? 'sales' : 'goodsReceipts', item.id);
                     const newPaid = (anyItem.amountPaid || 0) + paymentForThisItem;
                     const isFull = newPaid >= (item.total || 0);
@@ -1204,7 +1206,7 @@ const DebtManagement: React.FC = () => {
                         paidAt: isFull ? ts : (anyItem.paidAt || null),
                         wasOriginallyDebt: true,
                         paymentHistory: arrayUnion({ 
-                                                        date: ts, 
+                            date: ts, 
                             amount: paymentForThisItem, 
                             note: note,
                             paymentMethodId: paymentMethodId,
@@ -1223,10 +1225,8 @@ const DebtManagement: React.FC = () => {
                 const logRef = doc(collection(db, 'paymentLogs'));
                 const formattedDate = dateObj.toLocaleDateString('vi-VN');
                 const bulkAutoNote = isReceivable 
-                    ? `Khách hàng ${partnerName} thanh toán nợ GỘP (${selectedIds.size} đơn)_ ${formattedDate}`
-                    : `Thanh toán nợ GỘP (${selectedIds.size} phiếu) cho nhà cung cấp ${partnerName}_ ${formattedDate}`;
-
-                const bulkItemIds = sortedItems.map(i => i.id);
+                    ? `Khách hàng ${partnerName} thanh toán nợ GỘP (${paidItemIds.length} đơn)_ ${formattedDate}`
+                    : `Thanh toán nợ GỘP (${paidItemIds.length} phiếu) cho nhà cung cấp ${partnerName}_ ${formattedDate}`;
 
                 transaction.set(logRef, {
                     paymentMethodId,
@@ -1235,8 +1235,8 @@ const DebtManagement: React.FC = () => {
                     amount: amount,
                     balanceAfter: finalBal,
                     note: bulkAutoNote,
-                    relatedId: bulkItemIds[0] || null,
-                    relatedIds: bulkItemIds,
+                    relatedId: paidItemIds[0] || null,
+                    relatedIds: paidItemIds,
                     relatedType: isReceivable ? 'sale' : 'receipt',
                     createdAt: ts,
                     createdBy: auth.currentUser?.uid || null,
