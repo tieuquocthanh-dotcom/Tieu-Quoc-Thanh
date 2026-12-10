@@ -902,9 +902,25 @@ const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuth
   } | null>(null);
 
   const [selectedShipperId, setSelectedShipperId] = useState('');
+  const [shipperSearchTerm, setShipperSearchTerm] = useState('');
+  const [isShipperDropdownOpen, setIsShipperDropdownOpen] = useState(false);
+  const shipperDropdownRef = useRef<HTMLDivElement>(null);
+  const shipperInputRef = useRef<HTMLInputElement>(null);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
 
-  // Xử lý click outside để đóng dropdown tìm kiếm khách hàng & nhà cung cấp
+  // Đồng bộ tên ĐVVC hiển thị khi selectedShipperId thay đổi (khi tự động load theo khách hàng, thêm mới, hoặc reset sau thanh toán)
+  useEffect(() => {
+    if (selectedShipperId) {
+      const matched = shippers.find(s => s.id === selectedShipperId);
+      if (matched) {
+        setShipperSearchTerm(matched.name);
+      }
+    } else if (!isShipperDropdownOpen) {
+      setShipperSearchTerm('');
+    }
+  }, [selectedShipperId, shippers, isShipperDropdownOpen]);
+
+  // Xử lý click outside để đóng dropdown tìm kiếm khách hàng, nhà cung cấp & ĐVVC
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (customerDropdownRef.current && !customerDropdownRef.current.contains(event.target as Node)) {
@@ -921,10 +937,15 @@ const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuth
           setSupplierSearchTerm(currentSupp ? currentSupp.name : '');
         }
       }
+      if (shipperDropdownRef.current && !shipperDropdownRef.current.contains(event.target as Node)) {
+        setIsShipperDropdownOpen(false);
+        const currentShipper = shippers.find(s => s.id === selectedShipperId);
+        setShipperSearchTerm(currentShipper ? currentShipper.name : '');
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [customerSearchTerm, selectedCustomerId, customers, supplierSearchTerm, selectedSupplierId, suppliers]);
+  }, [customerSearchTerm, selectedCustomerId, customers, supplierSearchTerm, selectedSupplierId, suppliers, selectedShipperId, shippers]);
 
   // Lắng nghe dữ liệu công nợ 2 chiều khi chọn Nhà cung cấp
   useEffect(() => {
@@ -2190,7 +2211,116 @@ const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuth
                             )}
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2">
                                 <div className="relative"><Archive className="absolute left-2 top-1/2 -translate-y-1/2 text-black" size={16}/><select value={selectedWarehouseId} onChange={e => setSelectedWarehouseId(e.target.value)} className="w-full pl-8 pr-1 py-2 border rounded-lg text-sm font-black focus:ring-2 focus:ring-primary appearance-none"><option value="">Kho xuất...</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></div>
-                                <div className="relative flex gap-1"><div className="relative flex-1"><Truck className="absolute left-2 top-1/2 -translate-y-1/2 text-black" size={16}/><select value={selectedShipperId} onChange={e => setSelectedShipperId(e.target.value)} className="w-full pl-8 pr-1 py-2 border rounded-lg text-sm font-black focus:ring-2 focus:ring-primary appearance-none"><option value="">ĐVVC...</option>{shippers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div><button onClick={() => setIsShipperModalOpen(true)} className="p-2 bg-blue-100 text-blue-600 rounded-lg border hover:bg-blue-600 transition"><Plus size={18}/></button></div>
+                                <div className="relative flex gap-1" ref={shipperDropdownRef}>
+                                    <div className="relative flex-1 min-w-0">
+                                        <Truck className="absolute left-2 top-1/2 -translate-y-1/2 text-black pointer-events-none" size={16}/>
+                                        <input
+                                            ref={shipperInputRef}
+                                            type="text"
+                                            placeholder="Tìm ĐVVC..."
+                                            value={shipperSearchTerm}
+                                            onChange={e => {
+                                                const val = e.target.value;
+                                                setShipperSearchTerm(val);
+                                                if (selectedShipperId) {
+                                                    const currentShipper = shippers.find(s => s.id === selectedShipperId);
+                                                    if (!currentShipper || currentShipper.name !== val) {
+                                                        setSelectedShipperId('');
+                                                    }
+                                                }
+                                                setIsShipperDropdownOpen(true);
+                                            }}
+                                            onFocus={e => {
+                                                setIsShipperDropdownOpen(true);
+                                                e.target.select();
+                                            }}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Escape') {
+                                                    setIsShipperDropdownOpen(false);
+                                                    const currentShipper = shippers.find(s => s.id === selectedShipperId);
+                                                    setShipperSearchTerm(currentShipper ? currentShipper.name : '');
+                                                    shipperInputRef.current?.blur();
+                                                } else if (e.key === 'Enter' && isShipperDropdownOpen) {
+                                                    const currentShipper = shippers.find(s => s.id === selectedShipperId);
+                                                    const effectiveQuery = currentShipper && currentShipper.name === shipperSearchTerm ? '' : shipperSearchTerm;
+                                                    const filtered = filterAndSortCustomers(shippers, effectiveQuery, 60);
+                                                    if (filtered.length > 0) {
+                                                        e.preventDefault();
+                                                        const chosen = filtered[0];
+                                                        setSelectedShipperId(chosen.id);
+                                                        setShipperSearchTerm(chosen.name);
+                                                        setIsShipperDropdownOpen(false);
+                                                    }
+                                                }
+                                            }}
+                                            className={`w-full pl-8 pr-6 py-2 border rounded-lg text-sm font-black outline-none focus:ring-2 focus:ring-primary transition-colors ${
+                                                selectedShipperId
+                                                    ? 'border-blue-300 bg-blue-50/40 text-slate-900'
+                                                    : 'border-slate-300 bg-white text-slate-800 placeholder:text-slate-400'
+                                            }`}
+                                        />
+                                        {shipperSearchTerm && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedShipperId('');
+                                                    setShipperSearchTerm('');
+                                                    setIsShipperDropdownOpen(true);
+                                                    shipperInputRef.current?.focus();
+                                                }}
+                                                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                                                title="Xóa chọn ĐVVC"
+                                            >
+                                                <X size={13} />
+                                            </button>
+                                        )}
+                                        {isShipperDropdownOpen && (
+                                            <div className="absolute top-full left-0 min-w-[240px] sm:min-w-[260px] w-full mt-1 bg-white border border-slate-300 rounded-xl shadow-2xl z-50 max-h-64 overflow-y-auto">
+                                                {(() => {
+                                                    const currentShipper = shippers.find(s => s.id === selectedShipperId);
+                                                    const effectiveQuery = currentShipper && currentShipper.name === shipperSearchTerm ? '' : shipperSearchTerm;
+                                                    const filtered = filterAndSortCustomers(shippers, effectiveQuery, 60);
+                                                    if (filtered.length === 0) {
+                                                        return (
+                                                            <div className="p-3 text-center text-xs text-slate-400 font-bold">
+                                                                {effectiveQuery.trim()
+                                                                    ? `Không tìm thấy ĐVVC nào khớp với "${effectiveQuery}"`
+                                                                    : 'Chưa có đơn vị vận chuyển nào'}
+                                                            </div>
+                                                        );
+                                                    }
+                                                    return filtered.map(s => (
+                                                        <button
+                                                            key={s.id}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setSelectedShipperId(s.id);
+                                                                setShipperSearchTerm(s.name);
+                                                                setIsShipperDropdownOpen(false);
+                                                            }}
+                                                            className={`w-full text-left px-3 py-2 hover:bg-blue-50 text-xs border-b last:border-0 flex justify-between items-center font-black transition-colors cursor-pointer ${
+                                                                selectedShipperId === s.id ? 'bg-blue-100 text-blue-900' : 'text-slate-800'
+                                                            }`}
+                                                        >
+                                                            <span className="truncate mr-2">{s.name}</span>
+                                                            {s.phone && (
+                                                                <span className="text-slate-500 font-bold text-[11px] shrink-0">{s.phone}</span>
+                                                            )}
+                                                        </button>
+                                                    ));
+                                                })()}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsShipperModalOpen(true)}
+                                        className="p-2 bg-blue-100 text-blue-600 rounded-lg border hover:bg-blue-600 hover:text-white transition shrink-0"
+                                        title="Thêm đơn vị vận chuyển mới"
+                                    >
+                                        <Plus size={18}/>
+                                    </button>
+                                </div>
                                 <div className="relative"><CreditCard className="absolute left-2 top-1/2 -translate-y-1/2 text-black" size={16}/><select value={selectedPaymentMethodId} onChange={e => setSelectedPaymentMethodId(e.target.value)} className="w-full pl-8 pr-1 py-2 border rounded-lg text-sm font-black focus:ring-2 focus:ring-primary appearance-none" disabled={isDebt}><option value="">PTTT...</option>{paymentMethods.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
                                 <div className="relative">
                                     <Banknote className="absolute left-2 top-1/2 -translate-y-1/2 text-black" size={16}/>
