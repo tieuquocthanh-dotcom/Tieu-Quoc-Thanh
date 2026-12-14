@@ -5,6 +5,7 @@ import { db, auth } from '../services/firebase';
 import { Sale, GoodsReceipt, PaymentMethod, Customer, Supplier, Shipper, Product, Warehouse } from '../types';
 import { Loader, Search, ArrowUpRight, ArrowDownLeft, Wallet, Package, Users, Building, Eye, X, Calendar, CheckCircle, AlertTriangle, Clock, CreditCard, CheckCheck, Square, CheckSquare, User, Edit, ChevronDown, ChevronRight, ArrowLeftRight, Repeat, Building2, List, Layers, Phone, DollarSign } from 'lucide-react';
 import { formatNumber, parseNumber } from '../utils/formatting';
+import { mergePaymentMethodNames } from '../utils/paymentMethodDisplay';
 import { searchVietnameseMatch, filterAndSortCustomers } from '../utils/vietnameseSearch';
 import Pagination from './Pagination';
 import SaleDetailModal from './SaleDetailModal';
@@ -1073,18 +1074,21 @@ const DebtManagement: React.FC = () => {
                 const newPaid = (anyItem.amountPaid || 0) + amount;
                 const isFull = newPaid >= (item.total || 0);
 
+                const resolvedMethodName = method?.name || accSnap.data()?.name || 'N/A';
                 transaction.update(ref, {
                     [isSale ? 'status' : 'paymentStatus']: isFull ? 'paid' : 'debt',
                     amountPaid: newPaid,
                     paidAt: isFull ? ts : (anyItem.paidAt || null),
                     wasOriginallyDebt: true,
+                    paymentMethodId: anyItem.paymentMethodId || paymentMethodId,
+                    paymentMethodName: mergePaymentMethodNames(anyItem.paymentMethodName, resolvedMethodName),
                     paymentHistory: arrayUnion({ 
                         
                         date: ts, 
                         amount: amount, 
                         note: note || (isSale ? 'Khách trả nợ' : 'Trả nợ NCC'),
                         paymentMethodId: paymentMethodId,
-                        paymentMethodName: method?.name || 'N/A',
+                        paymentMethodName: resolvedMethodName,
                         supplierBankAccountId: finalBankAccountId || null,
                         supplierBankDetails: finalBankDetails || null
 
@@ -1200,17 +1204,20 @@ const DebtManagement: React.FC = () => {
                     const newPaid = (anyItem.amountPaid || 0) + paymentForThisItem;
                     const isFull = newPaid >= (item.total || 0);
 
+                    const resolvedMethodName = method?.name || accSnap.data()?.name || 'N/A';
                     transaction.update(ref, {
                         [isReceivable ? 'status' : 'paymentStatus']: isFull ? 'paid' : 'debt',
                         amountPaid: newPaid,
                         paidAt: isFull ? ts : (anyItem.paidAt || null),
                         wasOriginallyDebt: true,
+                        paymentMethodId: anyItem.paymentMethodId || paymentMethodId,
+                        paymentMethodName: mergePaymentMethodNames(anyItem.paymentMethodName, resolvedMethodName),
                         paymentHistory: arrayUnion({ 
                             date: ts, 
                             amount: paymentForThisItem, 
                             note: note,
                             paymentMethodId: paymentMethodId,
-                            paymentMethodName: method?.name || 'N/A',
+                            paymentMethodName: resolvedMethodName,
                             supplierBankAccountId: finalBankAccountId || null,
                             supplierBankDetails: finalBankDetails || null
                         })
@@ -1295,6 +1302,8 @@ const DebtManagement: React.FC = () => {
                         status: isFull ? 'paid' : 'debt',
                         amountPaid: newPaid,
                         paidAt: isFull ? ts : (sale.paidAt || null),
+                        paymentMethodId: sale.paymentMethodId || 'offset',
+                        paymentMethodName: mergePaymentMethodNames(sale.paymentMethodName, 'Khấu trừ công nợ'),
                         paymentHistory: arrayUnion({
                             date: ts,
                             amount: paymentForThisSale,
@@ -1322,6 +1331,8 @@ const DebtManagement: React.FC = () => {
                         paymentStatus: isFull ? 'paid' : 'debt',
                         amountPaid: newPaid,
                         paidAt: isFull ? ts : (receipt.paidAt || null),
+                        paymentMethodId: receipt.paymentMethodId || 'offset',
+                        paymentMethodName: mergePaymentMethodNames(receipt.paymentMethodName, 'Khấu trừ công nợ'),
                         paymentHistory: arrayUnion({
                             date: ts,
                             amount: paymentForThisReceipt,

@@ -22,6 +22,7 @@ import { ShipperModal } from './ShippingManagement';
 import { User as FirebaseAuthUser } from 'firebase/auth';
 import { StockStatusBadge } from './StockStatusBadge';
 import { filterAndSortCustomers, searchVietnameseMatch } from '../utils/vietnameseSearch';
+import { getSalePaymentMethodDisplay } from '../utils/paymentMethodDisplay';
 import RefreshButton from './RefreshButton';
 import { DeliveryImageViewerModal, DeliveryImageUploadSection, OrderCardDeliveryImageBar } from './DeliveryImageViewerModal';
 
@@ -2791,11 +2792,12 @@ const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuth
                                   const rem = Math.max(0, (sale.total || 0) - (sale.amountPaid || 0));
                                   return sale.status === 'debt' || rem > 0;
                               }
+                              const resolvedMethod = getSalePaymentMethodDisplay(sale, paymentMethods, 'Ghi nợ');
                               return (
                                   (sale.customerName && searchVietnameseMatch(sale.customerName, todaySalesSearchTerm)) ||
                                   ((sale as any).customerPhone && searchVietnameseMatch((sale as any).customerPhone, todaySalesSearchTerm)) ||
                                   (sale.items && sale.items.some(item => item.productName && searchVietnameseMatch(item.productName, todaySalesSearchTerm))) ||
-                                  (sale.paymentMethodName && searchVietnameseMatch(sale.paymentMethodName, todaySalesSearchTerm)) ||
+                                  (resolvedMethod && searchVietnameseMatch(resolvedMethod, todaySalesSearchTerm)) ||
                                   (sale.id && sale.id.toLowerCase().includes(term))
                               );
                            }).map((sale, orderIdx) => {
@@ -2877,7 +2879,7 @@ const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuth
                                                     </span>
                                                 )}
                                                 <span className="flex items-center text-[9px] font-bold bg-white/10 px-1.5 py-0.5 rounded text-slate-300">
-                                                    <CreditCard size={10} className="mr-1 text-slate-400"/> {sale.paymentMethodName || 'Nợ/TM'}
+                                                    <CreditCard size={10} className="mr-1 text-slate-400"/> {getSalePaymentMethodDisplay(sale, paymentMethods, 'Ghi nợ')}
                                                 </span>
                                                 {isAdmin && (
                                                     <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-green-600 text-white shadow-xs tracking-wide">

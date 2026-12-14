@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Sale, Product, PaymentHistoryEntry, PaymentMethod } from '../types';
 import { X, User, Warehouse, CreditCard, Truck, Calendar, Hash, FileText, ShoppingCart, FileCheck2, FileX2, Printer, Trash2, Edit, Save, AlertCircle, Loader, UserCircle, Info, History, Coins, Wallet, StickyNote, Landmark, Clock, Camera, Eye, Plus, Image as ImageIcon } from 'lucide-react';
 import { formatNumber } from '../utils/formatting';
+import { getSalePaymentMethodDisplay } from '../utils/paymentMethodDisplay';
 import { doc, writeBatch, increment, getDoc, collection, query, getDocs, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import ConfirmationModal from './ConfirmationModal';
@@ -164,7 +165,7 @@ const SaleDetailModal: React.FC<SaleDetailModalProps> = ({ isOpen, onClose, sale
               </div>
               <div class="info-row">
                 <span>Hình thức:</span>
-                <span>${sale.paymentMethodName || (sale.status === 'debt' ? 'Ghi nợ' : 'Tiền mặt')}</span>
+                <span>${getSalePaymentMethodDisplay(sale, localPaymentMethods, 'Ghi nợ')}</span>
               </div>
             </div>
 
@@ -353,7 +354,7 @@ const SaleDetailModal: React.FC<SaleDetailModalProps> = ({ isOpen, onClose, sale
       "Số lượng": item.quantity,
       "Đơn giá (VNĐ)": item.price,
       "Thành tiền (VNĐ)": item.quantity * item.price,
-      "Phương thức thanh toán": sale.paymentMethodName || 'N/A',
+      "Phương thức thanh toán": getSalePaymentMethodDisplay(sale, localPaymentMethods, 'Ghi nợ'),
       "Đơn vị vận chuyển": sale.shipperName || 'N/A',
     }));
 
@@ -694,7 +695,7 @@ const SaleDetailModal: React.FC<SaleDetailModalProps> = ({ isOpen, onClose, sale
                         <DetailRow icon={<Truck size={16} />} label="ĐV Vận Chuyển" value={sale.shipperName || 'N/A'} />
                         <DetailRow icon={<FileCheck2 size={16} />} label="Loại Hóa Đơn" value={sale.issueInvoice ? 'Đã xuất HĐ đỏ' : 'Phiếu xuất kho thường'} />
                         <DetailRow icon={<UserCircle size={16} />} label="Người Tạo Đơn" value={sale.creatorName || 'POS Terminal'} />
-                        <DetailRow icon={<Wallet size={16} />} label="Phương thức mặc định" value={sale.paymentMethodName || 'Nợ/Tiền mặt'} />
+                        <DetailRow icon={<Wallet size={16} />} label="Phương thức thanh toán" value={getSalePaymentMethodDisplay(sale, localPaymentMethods, 'Ghi nợ')} />
                         <DetailRow icon={<Hash size={16} />} label="ID Hệ Thống" value={sale.id} />
                     </div>
                 </div>

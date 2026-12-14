@@ -133,6 +133,7 @@ const QuickDebtPayModal: React.FC<QuickDebtPayModalProps> = ({
           status: isCompleted ? 'paid' : 'debt',
           paidAt: isCompleted ? paymentTimestamp : ((saleData as any).paidAt || null),
           wasOriginallyDebt: true,
+          paymentMethodId: saleData.paymentMethodId || selectedMethodId,
           paymentMethodName: updatedMethodName,
           paymentHistory: arrayUnion(newPaymentHistoryEntry)
         });

@@ -12,6 +12,7 @@ import InsufficientStockModal, { InsufficientItemInfo } from './InsufficientStoc
 import { DeliveryImageViewerModal, DeliveryImageUploadSection, OrderCardDeliveryImageBar } from './DeliveryImageViewerModal';
 import { formatNumber, parseNumber } from '../utils/formatting';
 import { filterAndSortCustomers, searchVietnameseMatch } from '../utils/vietnameseSearch';
+import { getSalePaymentMethodDisplay, doesSaleMatchPaymentMethod, mergePaymentMethodNames } from '../utils/paymentMethodDisplay';
 import * as XLSX from 'xlsx';
 
 const getInitialEndDate = () => new Date().toISOString().split('T')[0];
@@ -494,13 +495,13 @@ const SalesHistory: React.FC<{ userRole: 'admin' | 'staff' | null }> = ({ userRo
         }
         if (paymentStatusFilter !== 'all' && sale.status !== paymentStatusFilter) return false;
         if (manufacturerFilter !== 'all') { if (!sale.items?.some(item => products.find(p => p.id === item.productId)?.manufacturerId === manufacturerFilter)) return false; }
-        if (paymentMethodFilter !== 'all' && sale.paymentMethodId !== paymentMethodFilter) return false;
+        if (paymentMethodFilter !== 'all' && !doesSaleMatchPaymentMethod(sale, paymentMethodFilter, paymentMethods)) return false;
         if (shipperFilterVal !== 'all' && sale.shipperId !== shipperFilterVal) return false;
         if (invoiceFilter !== 'all') { const hasInv = sale.issueInvoice === true; if (invoiceFilter === 'yes' && !hasInv) return false; if (invoiceFilter === 'no' && hasInv) return false; }
         if (shippingPayerFilter !== 'all' && sale.shippingPayer !== shippingPayerFilter) return false;
         return true;
     });
-  }, [sales, customerSearch, orderIdSearch, productSearch, shippingFilter, paymentStatusFilter, manufacturerFilter, paymentMethodFilter, shipperFilterVal, invoiceFilter, shippingPayerFilter, startDate, endDate, customers, products]);
+  }, [sales, customerSearch, orderIdSearch, productSearch, shippingFilter, paymentStatusFilter, manufacturerFilter, paymentMethodFilter, shipperFilterVal, invoiceFilter, shippingPayerFilter, startDate, endDate, customers, products, paymentMethods]);
 
   const suggestedCustomers = useMemo(() => {
       if (!customerSearch.trim()) return [];
@@ -541,17 +542,22 @@ const SalesHistory: React.FC<{ userRole: 'admin' | 'staff' | null }> = ({ userRo
               const isFull = newPaid >= (saleToPay.total || 0);
               const method = paymentMethods.find(m => m.id === paymentMethodId);
 
+              const resolvedMethodName = method?.name || accSnap.data()?.name || 'Tiền mặt';
+              const mergedMethodName = mergePaymentMethodNames(saleToPay.paymentMethodName, resolvedMethodName);
+
               // Cập nhật đơn hàng
               transaction.update(saleRef, { 
                   status: isFull ? 'paid' : 'debt', 
                   amountPaid: newPaid, 
                   paidAt: isFull ? ts : (saleToPay.paidAt || null), 
+                  paymentMethodId: saleToPay.paymentMethodId || paymentMethodId,
+                  paymentMethodName: mergedMethodName,
                   paymentHistory: arrayUnion({ 
                       date: ts, 
                       amount: amount, 
-                      note: `Thu hồi nợ qua ${method?.name || 'N/A'}`,
+                      note: `Thu hồi nợ qua ${resolvedMethodName}`,
                       paymentMethodId: paymentMethodId,
-                      paymentMethodName: method?.name || 'Tiền mặt'
+                      paymentMethodName: resolvedMethodName
                   }) 
               });
 
@@ -707,7 +713,7 @@ const SalesHistory: React.FC<{ userRole: 'admin' | 'staff' | null }> = ({ userRo
       "Đã thu (VNĐ)": sale.amountPaid || 0,
       "Giao hàng": sale.shippingStatus === 'shipped' ? 'Đã giao' : sale.shippingStatus === 'pending' ? 'Chưa gởi' : 'Đặt hàng',
       "Thanh toán": sale.status === 'paid' ? 'Đã thanh toán' : 'Công nợ',
-      "Phương thức thanh toán": sale.paymentMethodName || 'N/A',
+      "Phương thức thanh toán": getSalePaymentMethodDisplay(sale, paymentMethods, 'Ghi nợ'),
       "Đơn vị vận chuyển": sale.shipperName || 'N/A',
       "Người bán": sale.creatorName || (sale as any).createdBy || 'N/A'
     }));
@@ -720,7 +726,7 @@ const SalesHistory: React.FC<{ userRole: 'admin' | 'staff' | null }> = ({ userRo
 
   return (
     <div className="flex flex-col gap-4 animate-fade-in pb-10">
-      <SaleDetailModal sale={sales.find(s => s.id === selectedSale?.id) || selectedSale} isOpen={isDetailModalOpen} onClose={() => setIsDetailModalOpen(false)} userRole={userRole} />
+      <SaleDetailModal sale={sales.find(s => s.id === selectedSale?.id) || selectedSale} isOpen={isDetailModalOpen} onClose={() => setIsDetailModalOpen(false)} userRole={userRole} paymentMethods={paymentMethods} />
       <DeliveryImageViewerModal
         isOpen={!!viewingImageSaleId}
         onClose={() => setViewingImageSaleId(null)}
@@ -968,7 +974,7 @@ const SalesHistory: React.FC<{ userRole: 'admin' | 'staff' | null }> = ({ userRo
                                         )}
 
                                         <div className="flex items-center text-[8px] font-black bg-blue-600 text-white px-1.5 py-0.5 rounded border border-blue-700 uppercase">
-                                            _ {sale.paymentMethodName || 'Tiền mặt'}
+                                            _ {getSalePaymentMethodDisplay(sale, paymentMethods, 'Ghi nợ')}
                                         </div>
                                         
                                         {isAdmin && (
