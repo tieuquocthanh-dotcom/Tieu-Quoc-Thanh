@@ -24,6 +24,7 @@ import { StockStatusBadge } from './StockStatusBadge';
 import { filterAndSortCustomers, searchVietnameseMatch } from '../utils/vietnameseSearch';
 import { getSalePaymentMethodDisplay } from '../utils/paymentMethodDisplay';
 import RefreshButton from './RefreshButton';
+import MultiTabWorkspace, { WorkspaceTabItem } from './MultiTabWorkspace';
 import { DeliveryImageViewerModal, DeliveryImageUploadSection, OrderCardDeliveryImageBar } from './DeliveryImageViewerModal';
 
 // Helper kiểm tra một đơn bán có phải ban đầu mua nợ hoặc hiện tại đang nợ không
@@ -850,7 +851,7 @@ const ProductCardItem: React.FC<{
     );
 };
 
-const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuthUser | null }> = ({ userRole, user }) => {
+const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuthUser | null, isCompactPane?: boolean }> = ({ userRole, user, isCompactPane = false }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -1934,8 +1935,8 @@ const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuth
             isProcessing={isProcessing}
         />
 
-        <div className={`flex flex-col lg:flex-row gap-4 flex-1`}>
-            <div className={`flex flex-col ${isFullscreen ? 'lg:w-[65%]' : 'lg:w-3/5'}`}>
+        <div className={`flex flex-col ${isFullscreen || !isCompactPane ? 'lg:flex-row' : ''} gap-4 flex-1`}>
+            <div className={`flex flex-col ${isFullscreen ? 'lg:w-[65%]' : isCompactPane ? 'w-full' : 'lg:w-3/5'}`}>
                 <div className="bg-white p-4 rounded-2xl shadow-md flex-1 flex flex-col border-2 border-slate-200">
                     <div className="flex-1 space-y-4">
                         {indexErrorUrl && (
@@ -2510,7 +2511,7 @@ const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuth
                     </div>
                 </div>
             </div>
-            <div className={`flex flex-col ${isFullscreen ? 'lg:w-[35%]' : 'lg:w-2/5'}`}>
+            <div className={`flex flex-col ${isFullscreen ? 'lg:w-[35%]' : isCompactPane ? 'w-full' : 'lg:w-2/5'}`}>
                 <div className="bg-white rounded-xl shadow-md flex flex-col border border-slate-200 overflow-hidden flex-shrink-0 transition-all duration-300">
                     <div className="bg-slate-900 px-4 py-3 text-white flex justify-between items-center flex-shrink-0 border-b border-slate-800">
                         <h2 className="text-sm font-bold flex items-center tracking-tight uppercase"><ShoppingCart className="mr-2" size={17}/> Giỏ hàng</h2>
@@ -3020,43 +3021,55 @@ const POSView: React.FC<{ userRole: 'admin' | 'staff' | null, user: FirebaseAuth
   );
 };
 
+type SalesTabView = 'pos' | 'history' | 'items';
+
 const SalesTerminal: React.FC<{ 
   userRole: 'admin' | 'staff' | null, 
   user: FirebaseAuthUser | null,
   unreadCount?: number,
   onMarkAsRead?: () => void
 }> = ({ userRole, user, unreadCount = 0, onMarkAsRead }) => {
-    const [activeTab, setActiveTab] = useState<'pos' | 'history' | 'items'>('pos');
-
     // Automatically mark sales as read once when the terminal is opened
     useEffect(() => {
         onMarkAsRead?.();
     }, []);
 
+    const tabs: WorkspaceTabItem<SalesTabView>[] = [
+        { id: 'pos', label: 'Bán Hàng', icon: <ShoppingCart size={16} /> },
+        { id: 'history', label: 'Lịch Sử', icon: <History size={16} /> },
+        { id: 'items', label: 'Chi Tiết', icon: <List size={16} /> },
+    ];
+
     return (
-        <div className="flex flex-col">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-2 flex-shrink-0">
-                 <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                     <div className="flex items-center gap-2">
-                         <h1 className="text-2xl sm:text-3xl font-black text-dark uppercase tracking-tighter">Bán hàng</h1>
-                         <RefreshButton targetView="sales" label="Bán hàng" size="sm" />
-                     </div>
-                     {unreadCount > 0 && (
-                         <button
-                             type="button"
-                             onClick={() => onMarkAsRead?.()}
-                             className="flex items-center gap-1.5 px-3 py-1 bg-red-600 hover:bg-red-700 active:scale-95 text-white rounded-full text-xs font-bold transition shadow-sm cursor-pointer hover:scale-105"
-                             title="Nhấp để xóa thông báo và đánh dấu đã xem tất cả đơn hàng mới"
-                         >
-                             <CheckCheck size={14} />
-                             <span>{unreadCount} đơn mới &bull; Đã đọc</span>
-                         </button>
-                     )}
-                 </div>
-                 <div className="border-b border-slate-200 w-full md:w-auto overflow-x-auto"><nav className="flex space-x-2"><button onClick={() => setActiveTab('pos')} className={`flex items-center space-x-2 px-4 py-2 text-sm font-black uppercase tracking-tighter border-b-2 transition-all ${activeTab === 'pos' ? 'text-primary border-primary' : 'text-neutral border-transparent'}`}><ShoppingCart size={18} /><span className="hidden md:inline">Bán Hàng</span></button><button onClick={() => setActiveTab('history')} className={`flex items-center space-x-2 px-4 py-2 text-sm font-black uppercase tracking-tighter border-b-2 transition-all ${activeTab === 'history' ? 'text-primary border-primary' : 'text-neutral border-transparent'}`}><History size={18} /><span className="hidden md:inline">Lịch Sử</span></button><button onClick={() => setActiveTab('items')} className={`flex items-center space-x-2 px-4 py-2 text-sm font-black uppercase tracking-tighter border-b-2 transition-all ${activeTab === 'items' ? 'text-primary border-primary' : 'text-neutral border-transparent'}`}><List size={18} /><span className="hidden md:inline">Chi Tiết</span></button></nav></div>
-            </div>
-            <div className="mt-2">{activeTab === 'pos' && <POSView userRole={userRole} user={user} />}{activeTab === 'history' && <SalesHistory userRole={userRole} />}{activeTab === 'items' && <ProductSalesHistory userRole={userRole} />}</div>
-        </div>
+        <MultiTabWorkspace<SalesTabView>
+            storageKey="salesTerminal_workspace"
+            defaultTab="pos"
+            tabs={tabs}
+            headerLeft={
+                <>
+                    <div className="flex items-center gap-2">
+                        <h1 className="text-2xl sm:text-3xl font-black text-dark uppercase tracking-tighter">Bán hàng</h1>
+                        <RefreshButton targetView="sales" label="Bán hàng" size="sm" />
+                    </div>
+                    {unreadCount > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => onMarkAsRead?.()}
+                            className="flex items-center gap-1.5 px-3 py-1 bg-red-600 hover:bg-red-700 active:scale-95 text-white rounded-full text-xs font-bold transition shadow-sm cursor-pointer hover:scale-105"
+                            title="Nhấp để xóa thông báo và đánh dấu đã xem tất cả đơn hàng mới"
+                        >
+                            <CheckCheck size={14} />
+                            <span>{unreadCount} đơn mới &bull; Đã đọc</span>
+                        </button>
+                    )}
+                </>
+            }
+            renderTab={(tabId, { isCompactPane }) => {
+                if (tabId === 'pos') return <POSView userRole={userRole} user={user} isCompactPane={isCompactPane} />;
+                if (tabId === 'history') return <SalesHistory userRole={userRole} />;
+                return <ProductSalesHistory userRole={userRole} />;
+            }}
+        />
     );
 };
 

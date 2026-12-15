@@ -425,7 +425,7 @@ const ImportProductCard: React.FC<{
     );
 };
 
-const CreateGoodsReceipt: React.FC<{ userRole: 'admin' | 'staff' | null, user: User | null }> = ({ userRole, user }) => {
+const CreateGoodsReceipt: React.FC<{ userRole: 'admin' | 'staff' | null, user: User | null, isCompactPane?: boolean }> = ({ userRole, user, isCompactPane = false }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -1232,14 +1232,14 @@ const CreateGoodsReceipt: React.FC<{ userRole: 'admin' | 'staff' | null, user: U
             isProcessing={isProcessing}
         />
         
-        <div className={`flex flex-col lg:flex-row gap-4 flex-1 ${isFullscreen ? 'min-h-0' : ''}`}>
-            <div className={`flex flex-col min-h-0 ${isFullscreen ? 'lg:w-[65%]' : 'lg:w-3/5'}`}>
+        <div className={`flex flex-col ${isFullscreen || !isCompactPane ? 'lg:flex-row' : ''} gap-4 flex-1 ${isFullscreen ? 'min-h-0' : ''}`}>
+            <div className={`flex flex-col min-h-0 ${isFullscreen ? 'lg:w-[65%]' : isCompactPane ? 'w-full' : 'lg:w-3/5'}`}>
                 <div className="bg-white p-4 rounded-2xl shadow-md flex-1 flex flex-col border-2 border-slate-200 overflow-hidden">
                     <div className="flex-1 overflow-y-auto pr-1 space-y-4">
                         <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
-                            <div className="flex items-center justify-between">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                                 <h3 className="text-sm font-black uppercase text-blue-600">Nghiệp vụ nhập</h3>
-                                <div className="flex items-center gap-4">
+                                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                                     <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2 py-1 shadow-sm">
                                         <Calendar size={14} className="text-slate-400 mr-2" />
                                         <input 
@@ -1540,7 +1540,7 @@ const CreateGoodsReceipt: React.FC<{ userRole: 'admin' | 'staff' | null, user: U
                     </div>
                 </div>
             </div>
-            <div className={`flex flex-col min-h-0 ${isFullscreen ? 'lg:w-[35%]' : 'lg:w-2/5'}`}>
+            <div className={`flex flex-col min-h-0 ${isFullscreen ? 'lg:w-[35%]' : isCompactPane ? 'w-full' : 'lg:w-2/5'}`}>
                 <div className="bg-white rounded-xl shadow-md flex-1 flex flex-col overflow-hidden border border-slate-200 overflow-y-auto">
                     <div className="bg-slate-900 px-4 py-3 text-white flex justify-between items-center flex-shrink-0 border-b border-slate-800"><h2 className="text-sm font-bold flex items-center uppercase"><Package className="mr-1.5" size={18}/> Giỏ hàng nhập</h2><span className="bg-primary px-2.5 py-0.5 rounded-full text-[10px] font-bold">{receipt.length} SP</span></div>
                     <div className="p-2 space-y-1.5 bg-white border-b border-slate-200">
