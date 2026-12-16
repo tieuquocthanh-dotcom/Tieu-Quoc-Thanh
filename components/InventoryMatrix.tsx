@@ -393,7 +393,16 @@ const InventoryMatrix: React.FC<{ user: User | null; onSwitchTab?: (view: 'creat
     if (item) {
         setTransferInitialData({ productId: item.productId, fromWarehouseId: item.warehouseId });
     } else {
-        setTransferInitialData(null);
+        const singleFilteredProductId =
+          matrixData.length === 1 ? matrixData[0][0] : '';
+        if (selectedWarehouseId !== 'all' || singleFilteredProductId) {
+            setTransferInitialData({
+                productId: singleFilteredProductId,
+                fromWarehouseId: selectedWarehouseId !== 'all' ? selectedWarehouseId : ''
+            });
+        } else {
+            setTransferInitialData(null);
+        }
     }
     setTransferModalOpen(true);
   };
@@ -582,7 +591,96 @@ const InventoryMatrix: React.FC<{ user: User | null; onSwitchTab?: (view: 'creat
   };
 
   const renderListView = () => (
-    <div className="overflow-auto max-h-[calc(100vh-300px)] border border-slate-200 rounded-lg shadow-inner">
+    <>
+    {/* Mobile Card View (< md) */}
+    <div className="md:hidden space-y-3">
+        {(paginatedData as FlatInventoryItem[]).map((item, index) => {
+            let isLowStock = false;
+            if (selectedWarehouseId === 'all') {
+                const stocks = Object.values(inventoryData[item.productId] || {}) as { stock: number }[];
+                const productTotalStock = stocks.reduce((sum, val) => sum + (val.stock || 0), 0);
+                isLowStock = item.warningThreshold > 0 && productTotalStock <= item.warningThreshold;
+            } else if (item.warehouseName === 'Ngoài CH') {
+                isLowStock = item.outsideStockWarningThreshold > 0 && item.stock < item.outsideStockWarningThreshold;
+            }
+
+            return (
+                <div key={`m-list-${item.productId}-${item.warehouseId}-${index}`} className={`border rounded-xl p-3 space-y-2.5 ${isLowStock ? 'bg-red-50/70 border-red-200' : 'bg-white border-slate-200'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                            <div className="font-bold text-slate-900 text-sm uppercase leading-snug break-words">
+                                {item.productName}
+                                {item.shortName && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 bg-amber-100 text-amber-900 text-[10px] font-black rounded border border-amber-300 inline-block">
+                                        {item.shortName}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-1">
+                                <span>{item.manufacturerName}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-bold text-slate-700">{item.warehouseName}</span>
+                            </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                            <div className={`text-lg font-black tabular-nums leading-none ${isLowStock ? 'text-red-600' : 'text-slate-900'}`}>
+                                {item.stock}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">HĐ: {item.invoicedStock}</div>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1.5 border-t border-slate-100 tabular-nums">
+                        <span>Vốn: <strong>{formatNumber(item.importPrice)} ₫</strong></span>
+                        <span>Bán: <strong className="text-primary">{formatNumber(item.sellingPrice)} ₫</strong></span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                            type="button"
+                            onClick={() => handleOpenTransferModal(item)}
+                            className="flex-1 min-h-[40px] px-3 py-2 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                        >
+                            <GitCommit size={15} />
+                            <span>Chuyển kho</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(item)}
+                            className="min-h-[40px] px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition"
+                            title="Sửa tồn kho"
+                        >
+                            <Edit size={14} />
+                            <span>Sửa</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setSelectedLedgerProductId(item.productId);
+                                setSelectedLedgerWarehouseId(item.warehouseId);
+                                setIsLedgerModalOpen(true);
+                            }}
+                            className="min-h-[40px] px-2.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-lg text-xs font-bold flex items-center justify-center transition"
+                            title="Truy vết tồn kho"
+                        >
+                            <HistoryIcon size={15} />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onSwitchTab?.('create')}
+                            className="min-h-[40px] px-2.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold flex items-center justify-center transition"
+                            title="Nhập kho"
+                        >
+                            <Plus size={15} />
+                        </button>
+                    </div>
+                </div>
+            );
+        })}
+    </div>
+
+    {/* Desktop Table View (>= md) */}
+    <div className="hidden md:block overflow-auto max-h-[calc(100vh-300px)] border border-slate-200 rounded-lg shadow-inner">
         <table className="w-full text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase font-black text-slate-500 tracking-widest sticky top-0 z-20">
                 <tr>
@@ -713,16 +811,112 @@ const InventoryMatrix: React.FC<{ user: User | null; onSwitchTab?: (view: 'creat
             </tbody>
         </table>
     </div>
+    </>
   );
 
   const renderMatrixView = () => {
       const displayWarehouses = selectedWarehouseId === 'all' ? warehouses : warehouses.filter(w => w.id === selectedWarehouseId);
       return (
-    <div className="overflow-auto max-h-[calc(100vh-300px)] border border-slate-200 rounded-lg shadow-inner">
-        <table className="w-full text-left border-collapse min-w-[1000px]">
+    <>
+    {/* Mobile Card View (< md) — shows warehouse stock & Chuyển kho directly without horizontal scrolling */}
+    <div className="md:hidden space-y-3">
+        {(paginatedData as [string, {name: string, shortName?: string, manufacturerName: string, stockByWarehouse: Map<string, number>, invoicedStock: number, importPrice: number, sellingPrice: number}][]).map(([productId, productData]) => {
+            const totalPhysical = Array.from(productData.stockByWarehouse.values()).reduce((a: number, b: number) => a + b, 0);
+            return (
+                <div key={`m-matrix-${productId}`} className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                            <div className="font-bold text-slate-900 text-sm uppercase leading-snug break-words">
+                                {productData.name}
+                                {productData.shortName && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 bg-amber-100 text-amber-900 text-[10px] font-black rounded border border-amber-300 inline-block">
+                                        {productData.shortName}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="text-xs text-slate-500 mt-0.5">{productData.manufacturerName}</div>
+                        </div>
+                        <div className="text-right shrink-0 tabular-nums">
+                            <div className="text-sm font-black text-orange-600">Thực: {totalPhysical}</div>
+                            <div className="text-[11px] font-bold text-blue-700">HĐ: {productData.invoicedStock}</div>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1.5 border-t border-slate-100 tabular-nums">
+                        <span>Vốn: <strong>{formatNumber(productData.importPrice)} ₫</strong></span>
+                        <span>Bán: <strong className="text-primary">{formatNumber(productData.sellingPrice)} ₫</strong></span>
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                        {displayWarehouses.map(wh => {
+                            const stock = productData.stockByWarehouse.get(wh.id) ?? 0;
+                            const item: FlatInventoryItem = {
+                                productId,
+                                productName: productData.name,
+                                manufacturerId: '',
+                                manufacturerName: productData.manufacturerName,
+                                warehouseId: wh.id,
+                                warehouseName: wh.name,
+                                stock,
+                                invoicedStock: productData.invoicedStock,
+                                warningThreshold: 0,
+                                outsideStockWarningThreshold: 0,
+                                importPrice: productData.importPrice,
+                                sellingPrice: productData.sellingPrice
+                            };
+
+                            return (
+                                <div key={wh.id} className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="text-xs font-bold text-slate-700 truncate">{wh.name}:</span>
+                                        <span className="text-base font-black text-slate-900 tabular-nums">{stock}</span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 ml-auto">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleOpenTransferModal(item)}
+                                            className="min-h-[38px] px-3 py-1.5 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+                                        >
+                                            <GitCommit size={14} />
+                                            <span>Chuyển kho</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleOpenEditModal(item)}
+                                            className="min-h-[38px] px-2.5 py-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-slate-300 rounded-lg text-xs font-bold flex items-center gap-1 transition"
+                                            title="Sửa tồn kho"
+                                        >
+                                            <Edit size={14} />
+                                            <span>Sửa</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedLedgerProductId(productId);
+                                                setSelectedLedgerWarehouseId(wh.id);
+                                                setIsLedgerModalOpen(true);
+                                            }}
+                                            className="min-h-[38px] px-2.5 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-slate-300 rounded-lg flex items-center justify-center transition"
+                                            title={`Truy vết tồn kho ${wh.name}`}
+                                        >
+                                            <HistoryIcon size={14} />
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            );
+        })}
+    </div>
+
+    {/* Desktop Matrix View (>= md) */}
+    <div className="hidden md:block overflow-auto max-h-[calc(100vh-300px)] border border-slate-200 rounded-lg shadow-inner">
+        <table className="w-full text-left border-collapse min-w-[820px]">
             <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase font-black text-slate-500 sticky top-0 z-20">
                 <tr>
-                    <th onClick={() => handleSort('productName')} className="p-3 border border-slate-200 sticky left-0 top-0 bg-slate-50 z-30 cursor-pointer hover:bg-slate-100 transition-colors group select-none">
+                    <th onClick={() => handleSort('productName')} className="p-2.5 border border-slate-200 sticky left-0 top-0 bg-slate-50 z-30 cursor-pointer hover:bg-slate-100 transition-colors group select-none max-w-[240px]">
                         <div className="flex items-center gap-1">
                             <span>Sản Phẩm</span>
                             {renderSortIcon('productName')}
@@ -767,7 +961,7 @@ const InventoryMatrix: React.FC<{ user: User | null; onSwitchTab?: (view: 'creat
                     const totalPhysical = Array.from(productData.stockByWarehouse.values()).reduce((a: number, b: number) => a + b, 0);
                     return (
                     <tr key={productId} className="hover:bg-slate-50 transition-colors">
-                        <td className="p-3 font-bold text-dark border border-slate-200 text-xs uppercase sticky left-0 bg-white z-10">
+                        <td className="p-2.5 font-bold text-dark border border-slate-200 text-xs uppercase sticky left-0 bg-white z-10 max-w-[240px]">
                             <div>
                                 {productData.name}
                                 {productData.shortName && (
@@ -858,11 +1052,12 @@ const InventoryMatrix: React.FC<{ user: User | null; onSwitchTab?: (view: 'creat
                 </tbody>
             </table>
         </div>
+    </>
       )
   };
 
   return (
-    <div className="bg-white p-6 rounded-xl shadow-md">
+    <div className="bg-white p-3 sm:p-6 rounded-xl shadow-md">
         {isEditModalOpen && editingItem && (
             <EditStockModal 
                 item={editingItem} 
@@ -1015,7 +1210,15 @@ const InventoryMatrix: React.FC<{ user: User | null; onSwitchTab?: (view: 'creat
         </div>
         
         <div className="flex justify-between items-center mb-4 flex-wrap gap-2">
-             <div className="flex items-center space-x-2">
+             <div className="flex flex-wrap items-center gap-2">
+                <button
+                    type="button"
+                    onClick={() => handleOpenTransferModal(null)}
+                    className="flex items-center space-x-1.5 px-3 py-2 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white rounded-lg transition text-sm font-bold shadow-xs"
+                    title="Chuyển kho sản phẩm"
+                >
+                    <GitCommit size={16} /> <span>Chuyển kho</span>
+                </button>
                 <button 
                     onClick={() => setShowZeroStockOnly(!showZeroStockOnly)}
                     className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition text-sm border ${

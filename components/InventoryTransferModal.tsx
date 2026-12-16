@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Product, Warehouse } from '../types';
-import { X, GitCommit, ArrowRightLeft, AlertCircle, CheckCircle2, ArrowRight } from 'lucide-react';
+import { X, GitCommit, ArrowRightLeft, AlertCircle, CheckCircle2, ArrowRight, Search } from 'lucide-react';
 import { formatNumber } from '../utils/formatting';
+import { searchVietnameseMatch } from '../utils/vietnameseSearch';
 
 interface InventoryTransferModalProps {
   isOpen: boolean;
@@ -23,6 +24,8 @@ const InventoryTransferModal: React.FC<InventoryTransferModalProps> = ({
   initialData 
 }) => {
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [productSearchTerm, setProductSearchTerm] = useState('');
+  const [isProductDropdownOpen, setIsProductDropdownOpen] = useState(false);
   const [fromWarehouseId, setFromWarehouseId] = useState('');
   const [toWarehouseId, setToWarehouseId] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -30,6 +33,7 @@ const InventoryTransferModal: React.FC<InventoryTransferModalProps> = ({
 
   // Ref to track if modal just transitioned to open, preventing re-render resets
   const prevIsOpenRef = useRef(false);
+  const productDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     // Only initialize when modal opens (false -> true)
@@ -83,15 +87,35 @@ const InventoryTransferModal: React.FC<InventoryTransferModalProps> = ({
         setFromWarehouseId('');
         setToWarehouseId('');
       }
+      setProductSearchTerm('');
+      setIsProductDropdownOpen(false);
       setQuantity(1);
       setError('');
     }
     prevIsOpenRef.current = isOpen;
   }, [isOpen, initialData, warehouses, inventoryData]);
 
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (productDropdownRef.current && !productDropdownRef.current.contains(e.target as Node)) {
+        setIsProductDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   const selectedProduct = useMemo(() => {
     return products.find(p => p.id === selectedProductId);
   }, [products, selectedProductId]);
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearchTerm.trim();
+    const list = q
+      ? products.filter(p => searchVietnameseMatch(p.name || '', q) || (p.shortName && searchVietnameseMatch(p.shortName, q)))
+      : products;
+    return list.slice(0, 40);
+  }, [products, productSearchTerm]);
 
   const availableStockFrom = useMemo(() => {
     if (selectedProductId && fromWarehouseId) {
@@ -198,18 +222,89 @@ const InventoryTransferModal: React.FC<InventoryTransferModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4 flex-1">
-          {/* Product name card */}
-          <div className="bg-slate-100 p-3 rounded-xl border border-slate-200">
-            <span className="text-[10px] font-black uppercase text-slate-400 block mb-0.5">Sản phẩm cần chuyển</span>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm font-black text-slate-900 uppercase">{selectedProduct?.name || 'Sản phẩm'}</span>
-              {selectedProduct?.shortName && (
-                <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 text-[10px] font-black rounded border border-amber-300 inline-block">
-                  {selectedProduct.shortName}
-                </span>
+          {/* Product name card or product selector */}
+          {initialData?.productId ? (
+            <div className="bg-slate-100 p-3 rounded-xl border border-slate-200">
+              <span className="text-[10px] font-black uppercase text-slate-400 block mb-0.5">Sản phẩm cần chuyển</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-sm font-black text-slate-900 uppercase">{selectedProduct?.name || 'Sản phẩm'}</span>
+                {selectedProduct?.shortName && (
+                  <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 text-[10px] font-black rounded border border-amber-300 inline-block">
+                    {selectedProduct.shortName}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="relative" ref={productDropdownRef}>
+              <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                Chọn sản phẩm cần chuyển
+              </label>
+              <div className="relative">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  value={isProductDropdownOpen ? productSearchTerm : (selectedProduct?.name || productSearchTerm)}
+                  placeholder="Gõ tên sản phẩm để chọn..."
+                  onFocus={() => setIsProductDropdownOpen(true)}
+                  onChange={(e) => {
+                    setProductSearchTerm(e.target.value);
+                    setIsProductDropdownOpen(true);
+                  }}
+                  className="w-full pl-9 pr-8 py-2.5 bg-slate-50 text-black border-2 border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-primary focus:border-primary outline-none text-sm"
+                />
+                {(selectedProductId || productSearchTerm) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProductId('');
+                      setProductSearchTerm('');
+                      setIsProductDropdownOpen(true);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                    title="Chọn lại sản phẩm"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              {isProductDropdownOpen && (
+                <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-50 max-h-56 overflow-y-auto">
+                  {filteredProducts.length === 0 ? (
+                    <div className="p-3 text-center text-xs text-slate-400 font-bold">
+                      Không tìm thấy sản phẩm phù hợp
+                    </div>
+                  ) : (
+                    filteredProducts.map(p => {
+                      const fromStock = fromWarehouseId ? (inventoryData[p.id]?.[fromWarehouseId] ?? 0) : 0;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedProductId(p.id);
+                            setProductSearchTerm(p.name);
+                            setIsProductDropdownOpen(false);
+                            setError('');
+                          }}
+                          className={`w-full text-left px-3 py-2.5 text-xs border-b last:border-0 hover:bg-orange-50 flex items-center justify-between gap-2 ${
+                            selectedProductId === p.id ? 'bg-orange-100 font-black text-orange-900' : 'text-slate-800 font-bold'
+                          }`}
+                        >
+                          <span className="truncate">{p.name}</span>
+                          {fromWarehouseId && (
+                            <span className={`shrink-0 text-[11px] font-black ${fromStock > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                              Tồn: {fromStock}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               )}
             </div>
-          </div>
+          )}
 
           {/* Warehouses selector with Swap button */}
           <div className="space-y-3">
