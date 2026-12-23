@@ -39,8 +39,9 @@ import ProductInvoiceManagement from './components/ProductInvoiceManagement';
 import ProductCategoryManagement from './components/ProductCategoryManagement';
 import BackupRestoreManagement from './components/BackupRestoreManagement';
 import ConsignmentManagement from './components/ConsignmentManagement';
+import SlowMovingStock from './components/SlowMovingStock';
 import WindowManager from './components/windows/WindowManager';
-import { Search, Home, Package, ShoppingCart, CheckCircle, Building, Users, Warehouse, Contact, Settings, Truck, CreditCard, Archive, Send, AlertTriangle, LayoutDashboard, Wallet, LogOut, UserCircle, LogIn, FileText, Plane, Bell, BarChart3, PieChart, History, BarChart2, CheckCheck, ClipboardList, Landmark, StickyNote, PiggyBank, PackageSearch, Clock, RotateCw, Monitor, AppWindow, Tags, Database, Handshake } from 'lucide-react';
+import { Search, Home, Package, PackageX, ShoppingCart, CheckCircle, Building, Users, Warehouse, Contact, Settings, Truck, CreditCard, Archive, Send, AlertTriangle, LayoutDashboard, Wallet, LogOut, UserCircle, LogIn, FileText, Plane, Bell, BarChart3, PieChart, History, BarChart2, CheckCheck, ClipboardList, Landmark, StickyNote, PiggyBank, PackageSearch, Clock, RotateCw, Monitor, AppWindow, Tags, Database, Handshake } from 'lucide-react';
 import { View } from './types';
 
 const App: React.FC = () => {
@@ -205,7 +206,7 @@ const App: React.FC = () => {
                       'debtManagement', 'users', 'quotations', 'chinaImport', 
                       'productAnalytics', 'supplierAnalytics', 'customerAnalytics', 'inventoryLedger', 
                       'priceComparison', 'supplierPaymentHistory', 'plannedOrders', 'notes', 'savings',
-                      'productInvoices', 'productCategories', 'backupRestore'
+                      'productInvoices', 'productCategories', 'backupRestore', 'slowMovingStock'
                   ];
                   
                   if (role === 'staff' && adminOnlyViews.includes(view)) {
@@ -415,6 +416,7 @@ const App: React.FC = () => {
       case 'productInvoices': return <ProductInvoiceManagement userRole={userRole} user={user} />;
       case 'backupRestore': return <BackupRestoreManagement user={user} />;
       case 'consignments': return <ConsignmentManagement user={user} userRole={userRole} />;
+      case 'slowMovingStock': return <SlowMovingStock />;
       default: return <SalesTerminal userRole={userRole} user={user} />;
     }
   };
@@ -642,6 +644,7 @@ const App: React.FC = () => {
                         { targetView: "supplierPaymentHistory" as View, icon: <CheckCheck size={16}/>, label: "Truy Vết Trả Tiền NCC" },
                         { targetView: "priceComparison" as View, icon: <BarChart2 size={16}/>, label: "So Sánh Giá Nhập" },
                         { targetView: "inventoryLedger" as View, icon: <History size={16}/>, label: "Truy Vết Tồn Kho" },
+                        { targetView: "slowMovingStock" as View, icon: <PackageX size={16}/>, label: "Hàng Tồn Đọng & Hàng Ế" },
                         { targetView: "productAnalytics" as View, icon: <BarChart3 size={16}/>, label: "Top Lợi Nhuận & Bán Chạy" },
                         { targetView: "supplierAnalytics" as View, icon: <PieChart size={16}/>, label: "Nhập Hàng Theo NCC" },
                         { targetView: "customerAnalytics" as View, icon: <PieChart size={16}/>, label: "Bán Hàng Theo Khách Hàng" }

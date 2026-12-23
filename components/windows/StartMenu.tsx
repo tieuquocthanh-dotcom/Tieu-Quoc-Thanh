@@ -2,7 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   Search, X, ShoppingCart, Archive, LayoutDashboard, Wallet, PiggyBank, Landmark,
   PackageSearch, ClipboardList, Plane, CheckCheck, BarChart2, History, BarChart3,
-  PieChart, Package, FileText, Contact, Users, Warehouse, Truck, Send, AlertTriangle,
+  PieChart, Package, PackageX, FileText, Contact, Users, Warehouse, Truck, Send, AlertTriangle,
   Bell, StickyNote, UserCircle, Building, CreditCard, LogOut, Grid, Sparkles, Monitor, Tags, Database,
   Handshake
 } from 'lucide-react';
@@ -325,6 +325,7 @@ export const getAppIcon = (name: string, size = 18) => {
     case 'shippers': return <Truck size={size} />;
     case 'shipmentManagement': return <Send size={size} />;
     case 'inventoryAlerts': return <AlertTriangle size={size} />;
+    case 'slowMovingStock': return <PackageX size={size} />;
     case 'outsideStockAlerts': return <Bell size={size} />;
     case 'notes': return <StickyNote size={size} />;
     case 'users': return <UserCircle size={size} />;

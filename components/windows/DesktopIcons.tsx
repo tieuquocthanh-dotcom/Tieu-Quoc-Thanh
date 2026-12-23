@@ -30,6 +30,7 @@ export const DesktopIcons: React.FC<DesktopIconsProps> = ({
       'savings',
       'accounts',
       'restockPredictions',
+      'slowMovingStock',
       'customers',
       'suppliers',
       'inventoryLedger',

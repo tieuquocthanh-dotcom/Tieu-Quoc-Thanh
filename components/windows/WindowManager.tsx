@@ -41,6 +41,7 @@ import ProductInvoiceManagement from '../ProductInvoiceManagement';
 import ProductCategoryManagement from '../ProductCategoryManagement';
 import BackupRestoreManagement from '../BackupRestoreManagement';
 import ConsignmentManagement from '../ConsignmentManagement';
+import SlowMovingStock from '../SlowMovingStock';
 import MobileAppSwitcher from './MobileAppSwitcher';
 
 const APP_TITLES: Partial<Record<View, string>> = {
@@ -62,6 +63,7 @@ const APP_TITLES: Partial<Record<View, string>> = {
   priceComparison: 'So Sánh Giá Nhập',
   supplierPaymentHistory: 'Lịch Sử Trả Nợ NCC',
   inventoryAlerts: 'Cảnh Báo Tồn Kho',
+  slowMovingStock: 'Hàng Tồn Đọng & Hàng Ế',
   outsideStockAlerts: 'Cảnh Báo Ngoài CH',
   customers: 'Khách Hàng',
   suppliers: 'Nhà Cung Cấp',
@@ -366,6 +368,23 @@ export const WindowManager: React.FC<WindowManagerProps> = ({
         'tìm sản phẩm lợi nhuận', 'hiệu quả sản phẩm', 'hieu qua san pham'
       ],
       defaultSize: { width: 1180, height: 720 }
+    },
+    {
+      id: 'slowMovingStock',
+      title: 'Hàng Tồn Đọng & Hàng Ế',
+      category: 'bao_cao',
+      categoryLabel: 'Báo cáo',
+      iconName: 'slowMovingStock',
+      color: 'bg-rose-600',
+      adminOnly: true,
+      keywords: [
+        'hàng ế', 'hang e', 'bán chậm', 'ban cham',
+        'tồn đọng', 'ton dong', 'tồn lâu', 'ton lau',
+        'chưa bán được', 'chua ban duoc', 'chưa từng bán', 'chua tung ban',
+        'kiểm tra hàng ế', 'kiem tra hang e', 'xả hàng', 'xa hang',
+        'thanh lý', 'thanh ly', 'dead stock', 'slow moving', 'chôn vốn', 'chon von'
+      ],
+      defaultSize: { width: 1200, height: 740 }
     },
     {
       id: 'supplierAnalytics',
@@ -809,6 +828,7 @@ export const WindowManager: React.FC<WindowManagerProps> = ({
       case 'productInvoices': return <ProductInvoiceManagement userRole={userRole} user={user} />;
       case 'backupRestore': return <BackupRestoreManagement user={user} />;
       case 'consignments': return <ConsignmentManagement user={user} userRole={userRole} />;
+      case 'slowMovingStock': return <SlowMovingStock />;
       default: return <SalesTerminal userRole={userRole} user={user} unreadCount={unreadSalesCount} onMarkAsRead={onMarkSalesAsRead} />;
     }
   };
