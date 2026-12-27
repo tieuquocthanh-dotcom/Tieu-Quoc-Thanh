@@ -4,7 +4,7 @@ import { collection, onSnapshot, query, orderBy, limit, doc, serverTimestamp, ge
 import { db, auth } from '../services/firebase';
 import { GoodsReceipt, Supplier, PaymentMethod, Warehouse, Product } from '../types';
 // Fixed: Added Users to the list of icons imported from lucide-react
-import { Loader, XCircle, Search, ListFilter, Check, Minus, RefreshCw, Undo, DollarSign, ArrowUp, ArrowDown, ArrowUpDown, FileText as FileTextIcon, Edit, Calendar as CalendarIcon, Package, X, Eye, Tag, Users, CreditCard, History, User, Camera } from 'lucide-react';
+import { Loader, XCircle, Search, ListFilter, Check, Minus, RefreshCw, Undo, DollarSign, ArrowUp, ArrowDown, ArrowUpDown, FileText as FileTextIcon, Edit, Calendar as CalendarIcon, Package, X, Eye, Tag, Users, CreditCard, History, User, Camera, TrendingUp, TrendingDown } from 'lucide-react';
 import Pagination from './Pagination';
 import GoodsReceiptDetailModal from './GoodsReceiptDetailModal';
 import GoodsReceiptEditModal from './GoodsReceiptEditModal';
@@ -229,6 +229,47 @@ const GoodsReceiptHistory: React.FC<{ userRole: 'admin' | 'staff' | null }> = ({
 
     return result;
   }, [allReceipts, startDate, endDate, supplierSearchTerm, productSearchTerm, paymentFilter, invoiceFilter, sortConfig]);
+
+  // Compute price change counts per receipt chronologically from already-loaded receipts
+  const receiptPriceChanges = useMemo(() => {
+    const map: Record<string, { up: number; down: number }> = {};
+    if (!isAdmin || allReceipts.length === 0) return map;
+
+    const sortedAsc = [...allReceipts].sort(
+      (a, b) => toMillis(a.createdAt) - toMillis(b.createdAt)
+    );
+    const lastPriceByProduct = new Map<string, number>();
+
+    for (const r of sortedAsc) {
+      let up = 0;
+      let down = 0;
+      const items = Array.isArray(r.items) ? r.items : [];
+      const seenUpdates = new Map<string, number>();
+
+      for (const it of items) {
+        if (!it.productId) continue;
+        const price = Number(it.importPrice || 0);
+        if (price <= 0) continue;
+
+        const prev = lastPriceByProduct.get(it.productId);
+        if (prev !== undefined && prev > 0) {
+          if (price > prev + 0.01) up += 1;
+          else if (price < prev - 0.01) down += 1;
+        }
+        seenUpdates.set(it.productId, price);
+      }
+
+      if (up > 0 || down > 0) {
+        map[r.id] = { up, down };
+      }
+
+      seenUpdates.forEach((p, pid) => {
+        lastPriceByProduct.set(pid, p);
+      });
+    }
+
+    return map;
+  }, [allReceipts, isAdmin]);
 
   const suggestedProducts = useMemo(() => {
     if (!productSearchTerm.trim()) return [];
@@ -602,7 +643,28 @@ const GoodsReceiptHistory: React.FC<{ userRole: 'admin' | 'staff' | null }> = ({
                             <span className="text-red-500 bg-red-50 px-2 py-0.5 rounded text-[11px] font-black border border-red-200 inline-block">Chưa trả</span>
                         )}
                       </td>
-                      <td className="p-4 font-black text-dark uppercase text-sm">{receipt.supplierName}</td>
+                      <td className="p-4 font-black text-dark uppercase text-sm">
+                        <div>{receipt.supplierName}</div>
+                        {isAdmin && receiptPriceChanges[receipt.id] && (
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold normal-case">
+                            {receiptPriceChanges[receipt.id].up > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-red-700" title="Số dòng sản phẩm tăng giá so với lần nhập trước">
+                                <TrendingUp size={12} />
+                                {receiptPriceChanges[receipt.id].up} lên giá
+                              </span>
+                            )}
+                            {receiptPriceChanges[receipt.id].up > 0 && receiptPriceChanges[receipt.id].down > 0 && (
+                              <span className="text-slate-300">·</span>
+                            )}
+                            {receiptPriceChanges[receipt.id].down > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-emerald-700" title="Số dòng sản phẩm giảm giá so với lần nhập trước">
+                                <TrendingDown size={12} />
+                                {receiptPriceChanges[receipt.id].down} giảm giá
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-4">
                         <span className="inline-flex items-center text-xs font-bold text-slate-600">
                             {receipt.paymentMethodName ? (

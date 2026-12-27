@@ -1,9 +1,9 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { GoodsReceipt, GoodsReceiptItem, PaymentHistoryEntry } from '../types';
-import { X, Users, Warehouse, Calendar, Hash, FileText, ShoppingCart, FileCheck2, FileX2, CreditCard, Printer, Trash2, Edit, Save, AlertCircle, Loader, UserCircle, Info, History, Coins, StickyNote, Landmark, Clock, Building2, Camera, Image as ImageIcon, Eye } from 'lucide-react';
+import { X, Users, Warehouse, Calendar, Hash, FileText, ShoppingCart, FileCheck2, FileX2, CreditCard, Printer, Trash2, Edit, Save, AlertCircle, Loader, UserCircle, Info, History, Coins, StickyNote, Landmark, Clock, Building2, Camera, Image as ImageIcon, Eye, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { formatNumber, parseNumber } from '../utils/formatting';
-import { doc, writeBatch, increment, updateDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, writeBatch, increment, updateDoc, getDoc, getDocs, collection, query, orderBy, serverTimestamp } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import ConfirmationModal from './ConfirmationModal';
 import { DeliveryImageViewerModal } from './DeliveryImageViewerModal';
@@ -73,6 +73,21 @@ const DetailRow: React.FC<{ icon: React.ReactNode; label: string; value: React.R
     </div>
 );
 
+type PriceCompareMode = 'prev_any' | 'prev_supplier' | 'standard';
+
+interface ItemPriceRef {
+  price: number;
+  dateMs?: number;
+  supplierName?: string;
+  sourceLabel: string;
+}
+
+const formatShortDate = (ms?: number): string => {
+  if (!ms || ms <= 0) return '';
+  const d = new Date(ms);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
+
 const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = ({ isOpen, onClose, receipt, userRole }) => {
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -81,6 +96,13 @@ const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = ({ isOpe
   const [imageViewerIdx, setImageViewerIdx] = useState(0);
   const [isUploadingImages, setIsUploadingImages] = useState(false);
   const [imageUploadFeedback, setImageUploadFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [compareMode, setCompareMode] = useState<PriceCompareMode>('prev_any');
+  const [isLoadingPriceHistory, setIsLoadingPriceHistory] = useState(false);
+  const [priceRefMaps, setPriceRefMaps] = useState<{
+    prevAny: Record<string, ItemPriceRef>;
+    prevSupplier: Record<string, ItemPriceRef>;
+    standard: Record<string, ItemPriceRef>;
+  }>({ prevAny: {}, prevSupplier: {}, standard: {} });
 
   const isAdmin = userRole === 'admin';
 
@@ -90,6 +112,142 @@ const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = ({ isOpe
       setImageUploadFeedback(null);
     }
   }, [receipt]);
+
+  // Fetch historical import prices and standard product prices for comparison
+  useEffect(() => {
+    if (!isOpen || !receipt || !isAdmin || !receipt.items || receipt.items.length === 0) {
+      setPriceRefMaps({ prevAny: {}, prevSupplier: {}, standard: {} });
+      return;
+    }
+
+    let cancelled = false;
+    const loadPriceHistory = async () => {
+      setIsLoadingPriceHistory(true);
+      try {
+        const targetProductIds = new Set(
+          receipt.items.map((it) => it.productId).filter(Boolean)
+        );
+        const currentMs = toMillis(receipt.createdAt);
+
+        const [receiptsSnap, productsSnap] = await Promise.all([
+          getDocs(query(collection(db, 'goodsReceipts'), orderBy('createdAt', 'desc'))),
+          getDocs(collection(db, 'products')),
+        ]);
+
+        if (cancelled) return;
+
+        const standard: Record<string, ItemPriceRef> = {};
+        productsSnap.forEach((docSnap) => {
+          if (!targetProductIds.has(docSnap.id)) return;
+          const pData = docSnap.data();
+          const stdPrice = Number(pData.importPrice || 0);
+          if (stdPrice > 0) {
+            standard[docSnap.id] = {
+              price: stdPrice,
+              sourceLabel: 'Giá chuẩn SP',
+            };
+          }
+        });
+
+        const prevAny: Record<string, ItemPriceRef> = {};
+        const prevSupplier: Record<string, ItemPriceRef> = {};
+
+        receiptsSnap.forEach((docSnap) => {
+          if (docSnap.id === receipt.id) return;
+          const data = docSnap.data() as GoodsReceipt;
+          const otherMs = toMillis(data.createdAt);
+          // Only compare against receipts strictly earlier than this receipt
+          if (currentMs > 0 && otherMs >= currentMs) return;
+          if (!Array.isArray(data.items)) return;
+
+          const isSameSupplier =
+            !!receipt.supplierId && data.supplierId === receipt.supplierId;
+
+          for (const it of data.items) {
+            if (!it.productId || !targetProductIds.has(it.productId)) continue;
+            const p = Number(it.importPrice || 0);
+            if (p <= 0) continue;
+
+            if (!prevAny[it.productId]) {
+              prevAny[it.productId] = {
+                price: p,
+                dateMs: otherMs,
+                supplierName: data.supplierName || '',
+                sourceLabel: 'Lần nhập trước',
+              };
+            }
+            if (isSameSupplier && !prevSupplier[it.productId]) {
+              prevSupplier[it.productId] = {
+                price: p,
+                dateMs: otherMs,
+                supplierName: data.supplierName || '',
+                sourceLabel: 'Lần trước cùng NCC',
+              };
+            }
+          }
+        });
+
+        setPriceRefMaps({ prevAny, prevSupplier, standard });
+      } catch (err) {
+        console.error('Error loading price history for receipt detail:', err);
+      } finally {
+        if (!cancelled) setIsLoadingPriceHistory(false);
+      }
+    };
+
+    loadPriceHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, receipt?.id, receipt?.supplierId, isAdmin]);
+
+  const itemComparisons = useMemo(() => {
+    if (!receipt?.items) return [];
+    return receipt.items.map((item) => {
+      const currentPrice = Number(item.importPrice || 0);
+      let ref: ItemPriceRef | undefined;
+
+      if (compareMode === 'prev_any') {
+        ref = priceRefMaps.prevAny[item.productId] || priceRefMaps.standard[item.productId];
+      } else if (compareMode === 'prev_supplier') {
+        ref = priceRefMaps.prevSupplier[item.productId];
+      } else {
+        ref = priceRefMaps.standard[item.productId];
+      }
+
+      if (!ref || ref.price <= 0 || currentPrice <= 0) {
+        return {
+          status: 'none' as const,
+          ref: null,
+          diff: 0,
+          percent: 0,
+        };
+      }
+
+      const diff = currentPrice - ref.price;
+      const percent = (diff / ref.price) * 100;
+
+      if (diff > 0) {
+        return { status: 'up' as const, ref, diff, percent };
+      }
+      if (diff < 0) {
+        return { status: 'down' as const, ref, diff, percent };
+      }
+      return { status: 'same' as const, ref, diff: 0, percent: 0 };
+    });
+  }, [receipt, compareMode, priceRefMaps]);
+
+  const priceChangeCounts = useMemo(() => {
+    let up = 0;
+    let down = 0;
+    let same = 0;
+    itemComparisons.forEach((c) => {
+      if (c.status === 'up') up++;
+      else if (c.status === 'down') down++;
+      else if (c.status === 'same') same++;
+    });
+    return { up, down, same };
+  }, [itemComparisons]);
 
   // Calculate effective amount paid taking into account legacy receipts or receipts with missing amountPaid
   const effectiveAmountPaid = useMemo(() => {
@@ -331,14 +489,27 @@ const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = ({ isOpe
 
   const exportDetailToExcel = () => {
     if (!receipt || !receipt.items) return;
-    const dataToExport = receipt.items.map((item, index) => ({
-      STT: index + 1,
-      "Tên món": item.productName || 'Sản phẩm',
-      "Loại": item.isCombo ? "COMBO" : "Lẻ",
-      "Số lượng": item.quantity || 0,
-      ...(isAdmin ? { "Đơn giá (VNĐ)": item.importPrice || 0 } : {}),
-      ...(isAdmin ? { "Thành tiền (VNĐ)": (item.quantity || 0) * (item.importPrice || 0) } : {})
-    }));
+    const dataToExport = receipt.items.map((item, index) => {
+      const cmp = itemComparisons[index];
+      const statusLabel =
+        cmp?.status === 'up'
+          ? `Lên giá (+${formatNumber(cmp.diff)}đ)`
+          : cmp?.status === 'down'
+          ? `Giảm giá (${formatNumber(cmp.diff)}đ)`
+          : cmp?.status === 'same'
+          ? 'Không đổi'
+          : 'Không có dữ liệu cũ';
+      return {
+        STT: index + 1,
+        "Tên món": item.productName || 'Sản phẩm',
+        "Loại": item.isCombo ? "COMBO" : "Lẻ",
+        "Số lượng": item.quantity || 0,
+        ...(isAdmin ? { "Đơn giá (VNĐ)": item.importPrice || 0 } : {}),
+        ...(isAdmin ? { "Giá so sánh (VNĐ)": cmp?.ref?.price ?? '' } : {}),
+        ...(isAdmin ? { "Biến động giá": statusLabel } : {}),
+        ...(isAdmin ? { "Thành tiền (VNĐ)": (item.quantity || 0) * (item.importPrice || 0) } : {})
+      };
+    });
 
     // Add extra row for summary
     dataToExport.push({
@@ -347,6 +518,8 @@ const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = ({ isOpe
       "Loại": "" as any,
       "Số lượng": receipt.items.reduce((sum, i) => sum + (i.quantity || 0), 0),
       ...(isAdmin ? { "Đơn giá (VNĐ)": "" as any } : {}),
+      ...(isAdmin ? { "Giá so sánh (VNĐ)": "" as any } : {}),
+      ...(isAdmin ? { "Biến động giá": "" as any } : {}),
       ...(isAdmin ? { "Thành tiền (VNĐ)": receipt.total || 0 } : {})
     });
 
@@ -406,12 +579,77 @@ const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = ({ isOpe
         <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="lg:col-span-2 bg-white rounded-2xl border-2 border-slate-800 shadow-sm overflow-hidden">
-                    <div className="bg-slate-800 p-3 text-white flex justify-between items-center">
-                        <h4 className="text-xs font-black uppercase flex items-center tracking-tighter">
-                            <ShoppingCart className="mr-2" size={16} /> Danh sách sản phẩm nhập
-                        </h4>
-                        <span className="bg-primary px-2 py-0.5 rounded-full text-[10px] font-black">{receipt.items?.length || 0} SP</span>
+                    <div className="bg-slate-800 p-3 text-white flex flex-wrap justify-between items-center gap-2">
+                        <div className="flex items-center gap-2">
+                            <h4 className="text-xs font-black uppercase flex items-center tracking-tighter">
+                                <ShoppingCart className="mr-2" size={16} /> Danh sách sản phẩm nhập
+                            </h4>
+                            <span className="bg-primary px-2 py-0.5 rounded-full text-[10px] font-black">{receipt.items?.length || 0} SP</span>
+                        </div>
+                        {isAdmin && (
+                            <div className="flex items-center gap-1 p-0.5 bg-slate-900 rounded-lg border border-slate-700">
+                                {([
+                                    { id: 'prev_any', label: 'Lần trước' },
+                                    { id: 'prev_supplier', label: 'Cùng NCC' },
+                                    { id: 'standard', label: 'Giá chuẩn' },
+                                ] as { id: PriceCompareMode; label: string }[]).map((opt) => (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() => setCompareMode(opt.id)}
+                                        className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                                            compareMode === opt.id
+                                                ? 'bg-white text-slate-900'
+                                                : 'text-slate-300 hover:text-white'
+                                        }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                     </div>
+                    {isAdmin && (
+                        <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            {isLoadingPriceHistory ? (
+                                <span className="text-slate-500 flex items-center gap-1.5">
+                                    <Loader size={12} className="animate-spin" /> Đang đối chiếu giá nhập...
+                                </span>
+                            ) : (
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span className="text-slate-500 font-medium">So sánh giá:</span>
+                                    {priceChangeCounts.up > 0 && (
+                                        <span className="text-red-700 font-bold inline-flex items-center gap-1">
+                                            <TrendingUp size={13} /> {priceChangeCounts.up} SP lên giá
+                                        </span>
+                                    )}
+                                    {priceChangeCounts.up > 0 && priceChangeCounts.down > 0 && (
+                                        <span className="text-slate-300" aria-hidden="true">·</span>
+                                    )}
+                                    {priceChangeCounts.down > 0 && (
+                                        <span className="text-emerald-700 font-bold inline-flex items-center gap-1">
+                                            <TrendingDown size={13} /> {priceChangeCounts.down} SP giảm giá
+                                        </span>
+                                    )}
+                                    {(priceChangeCounts.up > 0 || priceChangeCounts.down > 0) && priceChangeCounts.same > 0 && (
+                                        <span className="text-slate-300" aria-hidden="true">·</span>
+                                    )}
+                                    {priceChangeCounts.same > 0 && (
+                                        <span className="text-slate-600 font-medium">
+                                            {priceChangeCounts.same} không đổi
+                                        </span>
+                                    )}
+                                    {priceChangeCounts.up === 0 && priceChangeCounts.down === 0 && priceChangeCounts.same === 0 && (
+                                        <span className="text-slate-500">Chưa có dữ liệu giá cũ để so sánh</span>
+                                    )}
+                                </div>
+                            )}
+                            <div className="flex items-center gap-3 text-[11px] text-slate-500 shrink-0">
+                                <span className="text-red-700 font-semibold">Đỏ: Lên giá</span>
+                                <span className="text-emerald-700 font-semibold">Xanh: Giảm giá</span>
+                            </div>
+                        </div>
+                    )}
                     <div className="overflow-x-auto">
                         <table className="w-full text-left">
                             <thead className="bg-slate-50 border-b border-slate-200">
@@ -423,17 +661,69 @@ const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = ({ isOpe
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                                {(receipt.items || []).map((item, index) => (
-                                    <tr key={index} className="hover:bg-slate-50 transition-colors">
-                                        <td className="p-3 font-bold text-slate-900 text-xs uppercase leading-tight">
-                                            {item.productName}
-                                            {item.isCombo && <span className="ml-2 px-1 py-0.5 bg-blue-100 text-blue-700 text-[8px] font-black rounded">COMBO</span>}
+                                {(receipt.items || []).map((item, index) => {
+                                    const cmp = isAdmin ? itemComparisons[index] : null;
+                                    const isUp = cmp?.status === 'up';
+                                    const isDown = cmp?.status === 'down';
+                                    const rowBg = isUp
+                                        ? 'bg-red-50/80 hover:bg-red-50'
+                                        : isDown
+                                        ? 'bg-emerald-50/80 hover:bg-emerald-50'
+                                        : 'hover:bg-slate-50';
+                                    const priceColor = isUp
+                                        ? 'text-red-700 font-black'
+                                        : isDown
+                                        ? 'text-emerald-700 font-black'
+                                        : 'text-slate-700 font-bold';
+
+                                    return (
+                                    <tr key={index} className={`${rowBg} transition-colors`}>
+                                        <td className="p-3">
+                                            <div className={`font-bold text-xs uppercase leading-tight ${isUp ? 'text-red-900' : isDown ? 'text-emerald-950' : 'text-slate-900'}`}>
+                                                {item.productName}
+                                                {item.isCombo && <span className="ml-2 px-1 py-0.5 bg-blue-100 text-blue-700 text-[8px] font-black rounded">COMBO</span>}
+                                            </div>
+                                            {isAdmin && cmp && cmp.ref && (
+                                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums">
+                                                    {isUp && (
+                                                        <span className="inline-flex items-center gap-1 text-red-700 font-bold">
+                                                            <TrendingUp size={12} className="shrink-0" />
+                                                            Lên giá +{formatNumber(cmp.diff)} ₫ ({Math.abs(cmp.percent).toFixed(1)}%)
+                                                        </span>
+                                                    )}
+                                                    {isDown && (
+                                                        <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
+                                                            <TrendingDown size={12} className="shrink-0" />
+                                                            Giảm giá -{formatNumber(Math.abs(cmp.diff))} ₫ ({Math.abs(cmp.percent).toFixed(1)}%)
+                                                        </span>
+                                                    )}
+                                                    {cmp.status === 'same' && (
+                                                        <span className="inline-flex items-center gap-1 text-slate-500 font-medium">
+                                                            <Minus size={11} className="shrink-0" />
+                                                            Không đổi
+                                                        </span>
+                                                    )}
+                                                    <span className="text-slate-500">
+                                                        {cmp.ref.sourceLabel}: {formatNumber(cmp.ref.price)} ₫
+                                                        {cmp.ref.dateMs ? ` (${formatShortDate(cmp.ref.dateMs)})` : ''}
+                                                    </span>
+                                                </div>
+                                            )}
                                         </td>
-                                        <td className="p-3 text-center font-black text-slate-900 text-sm">{item.quantity || 0}</td>
-                                        {isAdmin && <td className="p-3 text-right font-bold text-slate-500 text-xs">{formatNumber(item.importPrice || 0)}</td>}
-                                        {isAdmin && <td className="p-3 text-primary font-black text-right text-sm">{formatNumber((item.quantity || 0) * (item.importPrice || 0))} ₫</td>}
+                                        <td className="p-3 text-center font-black text-slate-900 text-sm tabular-nums">{item.quantity || 0}</td>
+                                        {isAdmin && (
+                                            <td className={`p-3 text-right text-xs tabular-nums whitespace-nowrap ${priceColor}`}>
+                                                {formatNumber(item.importPrice || 0)} ₫
+                                            </td>
+                                        )}
+                                        {isAdmin && (
+                                            <td className="p-3 text-primary font-black text-right text-sm tabular-nums whitespace-nowrap">
+                                                {formatNumber((item.quantity || 0) * (item.importPrice || 0))} ₫
+                                            </td>
+                                        )}
                                     </tr>
-                                ))}
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
