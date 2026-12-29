@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { collection, onSnapshot, query, where, updateDoc, doc, serverTimestamp, Timestamp, arrayUnion, writeBatch, increment, getDocs, orderBy, runTransaction } from 'firebase/firestore';
 import { db, auth } from '../services/firebase';
 import { Sale, GoodsReceipt, PaymentMethod, Customer, Supplier, Shipper, Product, Warehouse } from '../types';
-import { Loader, Search, ArrowUpRight, ArrowDownLeft, Wallet, Package, Users, Building, Eye, X, Calendar, CheckCircle, AlertTriangle, Clock, CreditCard, CheckCheck, Square, CheckSquare, User, Edit, ChevronDown, ChevronRight, ArrowLeftRight, Repeat, Building2, List, Layers, Phone, DollarSign } from 'lucide-react';
+import { Loader, Search, ArrowUpRight, ArrowDownLeft, Wallet, Package, Users, Building, Eye, X, Calendar, CheckCircle, AlertTriangle, Clock, CreditCard, CheckCheck, Square, CheckSquare, User, Edit, ChevronDown, ChevronRight, ArrowLeftRight, Repeat, Building2, List, Layers, Phone, DollarSign, Printer } from 'lucide-react';
 import { formatNumber, parseNumber } from '../utils/formatting';
 import { mergePaymentMethodNames } from '../utils/paymentMethodDisplay';
 import { searchVietnameseMatch, filterAndSortCustomers } from '../utils/vietnameseSearch';
@@ -12,6 +12,7 @@ import SaleDetailModal from './SaleDetailModal';
 import GoodsReceiptDetailModal from './GoodsReceiptDetailModal';
 import SaleEditModal from './SaleEditModal';
 import GoodsReceiptEditModal from './GoodsReceiptEditModal';
+import DebtZaloPrintModal from './DebtZaloPrintModal';
 import RefreshButton from './RefreshButton';
 
 type DebtTab = 'receivables' | 'payables';
@@ -719,6 +720,7 @@ const DebtManagement: React.FC = () => {
     const [isProcessingPayment, setIsProcessingPayment] = useState(false);
     const [isPayBulkModalOpen, setIsPayBulkModalOpen] = useState(false);
     const [isProcessingBulk, setIsProcessingBulk] = useState(false);
+    const [isZaloPrintModalOpen, setIsZaloPrintModalOpen] = useState(false);
 
     const [selectedDualInfo, setSelectedDualInfo] = useState<{
         partnerName: string;
@@ -1451,6 +1453,15 @@ const DebtManagement: React.FC = () => {
                 paymentMethods={paymentMethods}
             />
 
+            <DebtZaloPrintModal
+                isOpen={isZaloPrintModalOpen}
+                onClose={() => setIsZaloPrintModalOpen(false)}
+                items={selectedItemsData.items}
+                type={activeTab}
+                customers={customers}
+                suppliers={suppliers}
+            />
+
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6">
                 <div className="flex items-center gap-2 sm:gap-3">
                     <h1 className="text-3xl font-black text-dark flex items-center uppercase tracking-tighter">
@@ -1580,6 +1591,25 @@ const DebtManagement: React.FC = () => {
                                 <table className="w-full text-left text-xs border-collapse">
                                     <thead>
                                         <tr className="bg-slate-900 text-white font-black text-[11px] uppercase tracking-wider">
+                                            <th className="p-3.5 text-center w-10">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const pageIds = paginatedFlatList.map(i => i.id);
+                                                        const allSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id));
+                                                        const next = new Set(selectedIds);
+                                                        if (allSelected) pageIds.forEach(id => next.delete(id));
+                                                        else pageIds.forEach(id => next.add(id));
+                                                        setSelectedIds(next);
+                                                    }}
+                                                    className="hover:scale-110 transition-transform cursor-pointer"
+                                                    title="Chọn tất cả trang này"
+                                                >
+                                                    {paginatedFlatList.length > 0 && paginatedFlatList.every(i => selectedIds.has(i.id))
+                                                        ? <CheckSquare size={18} className="text-primary" />
+                                                        : <Square size={18} className="text-white/40" />}
+                                                </button>
+                                            </th>
                                             <th className="p-3.5 text-center w-12">#</th>
                                             <th className="p-3.5">Mã & Ngày tạo</th>
                                             <th className="p-3.5">{activeTab === 'receivables' ? 'Khách hàng' : 'Nhà cung cấp'}</th>
@@ -1598,9 +1628,22 @@ const DebtManagement: React.FC = () => {
                                             const partnerPhone = anyItem.customerPhone || anyItem.supplierPhone || '';
                                             const dateStr = item.createdAt?.toDate?.()?.toLocaleString('vi-VN') || 'N/A';
                                             const historyCount = anyItem.paymentHistory?.length || 0;
+                                            const isSelected = selectedIds.has(item.id);
 
                                             return (
-                                                <tr key={item.id} className="hover:bg-blue-50/50 transition-colors">
+                                                <tr key={item.id} className={`hover:bg-blue-50/50 transition-colors ${isSelected ? 'bg-blue-50/70' : ''}`}>
+                                                    <td className="p-3.5 text-center">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => toggleSelection(item.id)}
+                                                            className="hover:scale-110 transition-transform cursor-pointer"
+                                                            title="Chọn đơn này"
+                                                        >
+                                                            {isSelected
+                                                                ? <CheckSquare size={18} className="text-primary" />
+                                                                : <Square size={18} className="text-slate-300" />}
+                                                        </button>
+                                                    </td>
                                                     <td className="p-3.5 text-center text-slate-400 font-mono text-[11px]">
                                                         {(flatPage - 1) * flatPageSize + idx + 1}
                                                     </td>
@@ -1861,7 +1904,7 @@ const DebtManagement: React.FC = () => {
             {/* SELECTION SUMMARY BAR (FLOATING) */}
             {selectedIds.size > 0 && (
                 <div className="fixed bottom-6 inset-x-0 flex justify-center px-4 z-40 pointer-events-none">
-                    <div className="w-full max-w-2xl pointer-events-auto bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4 animate-fade-in-up">
+                    <div className="w-full max-w-3xl pointer-events-auto bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4 animate-fade-in-up">
                         <div className="flex items-center gap-4">
                             <div className="bg-primary/20 p-2 rounded-xl">
                                 <CheckSquare size={32} className="text-primary" />
@@ -1871,11 +1914,20 @@ const DebtManagement: React.FC = () => {
                                 <p className="text-2xl font-black text-white">{formatNumber(selectedItemsData.total)} <span className="text-xs font-black text-primary">₫</span></p>
                             </div>
                         </div>
-                        <div className="flex items-center gap-2 w-full sm:w-auto">
-                            <button onClick={() => setSelectedIds(new Set())} className="px-4 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-black text-xs uppercase transition">Hủy chọn</button>
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                            <button onClick={() => setSelectedIds(new Set())} className="px-4 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-black text-xs uppercase transition cursor-pointer">Hủy chọn</button>
+                            <button
+                                type="button"
+                                onClick={() => setIsZaloPrintModalOpen(true)}
+                                className="flex-1 sm:flex-none px-5 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-xs uppercase shadow-lg transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                                title="Xem trước, tải ảnh / chép tin nhắn gửi Zalo hoặc in đối chiếu công nợ theo từng ngày"
+                            >
+                                <Printer size={18} />
+                                In / Gửi Zalo
+                            </button>
                             <button 
                                 onClick={() => setIsPayBulkModalOpen(true)}
-                                className={`flex-1 sm:flex-none px-6 py-3 rounded-xl font-black text-xs uppercase shadow-lg shadow-primary/20 transition active:scale-95 flex items-center justify-center gap-2 ${activeTab === 'receivables' ? 'bg-green-600 hover:bg-green-700' : 'bg-orange-600 hover:bg-orange-700'}`}
+                                className={`flex-1 sm:flex-none px-6 py-3 rounded-xl font-black text-xs uppercase shadow-lg shadow-primary/20 transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer ${activeTab === 'receivables' ? 'bg-green-600 hover:bg-green-700' : 'bg-orange-600 hover:bg-orange-700'}`}
                             >
                                 <CheckCheck size={18}/>
                                 {activeTab === 'receivables' ? 'Khách trả nợ' : 'Trả nợ NCC'}
